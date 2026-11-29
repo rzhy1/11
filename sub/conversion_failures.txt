@@ -38,16 +38,16 @@ udp: true
 Reason: vmess_unsupported_network
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: BR 🇧🇷 | @Raydikalx | D4672F
+Node name: CA 🇨🇦 | @Raydikalx | 65FA1A
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: BR 🇧🇷 | @Raydikalx | D4672F
+name: CA 🇨🇦 | @Raydikalx | 65FA1A
 network: xhttp
-port: 8080
+port: 443
 server: '[REDACTED]'
-servername: ''
-tls: false
+servername: xcrouse23ed.iranpuls.ir
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
@@ -56,16 +56,16 @@ uuid: '[REDACTED]'
 Reason: vmess_unsupported_network
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | 84BC9B
+Node name: US 🇺🇸 | @Raydikalx | 2D3F12
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IR 🇮🇷 | @Raydikalx | 84BC9B
+name: US 🇺🇸 | @Raydikalx | 2D3F12
 network: xhttp
-port: 27361
+port: 443
 server: '[REDACTED]'
-servername: ''
-tls: false
+servername: ssl.fastly.com
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
