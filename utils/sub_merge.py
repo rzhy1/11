@@ -983,6 +983,24 @@ class merge:
                     reason, self._last_conversion_failure_network = diagnostic
                 else:
                     reason = diagnostic
+            elif protocol == 'trojan':
+                sni = proxy.get('sni')
+                servername = proxy.get('servername')
+                alpn = proxy.get('alpn')
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'trojan_tls_cannot_be_disabled'
+                elif sni not in (None, '') and servername not in (None, '') and str(sni) != str(servername):
+                    reason = 'trojan_conflicting_sni'
+                elif alpn not in (None, '') and (
+                    not isinstance(alpn, (str, list, tuple)) or
+                    (isinstance(alpn, (list, tuple)) and
+                     (not alpn or any(not isinstance(item, str) or not item for item in alpn)))
+                ):
+                    reason = 'trojan_invalid_alpn'
+                elif proxy.get('client-fingerprint') not in (None, '') and not isinstance(proxy.get('client-fingerprint'), str):
+                    reason = 'trojan_invalid_client_fingerprint'
+                else:
+                    reason = 'trojan_unsupported_transport_or_option'
             elif protocol in ('http', 'socks5', 'socks'):
                 username, password = proxy.get('username'), proxy.get('password')
                 if proxy.get('headers'):
@@ -1696,9 +1714,30 @@ class merge:
 
     def _clash_to_trojan(self, proxy, remarks_encoded):
         server, port, password = proxy.get('server'), proxy.get('port'), proxy.get('password')
-        if not self._valid_server(server) or not port or not password:
+        if not self._valid_server(server) or not self._valid_port(port) or password in (None, ''):
             return None
-        params = {'sni': proxy.get('sni') or proxy.get('servername') or server.strip()}
+        sni = proxy.get('sni')
+        servername = proxy.get('servername')
+        if sni not in (None, '') and servername not in (None, '') and str(sni) != str(servername):
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
+        params = {'sni': sni or servername or server.strip()}
+        alpn = proxy.get('alpn')
+        if alpn not in (None, ''):
+            if isinstance(alpn, (list, tuple)):
+                if not alpn or any(not isinstance(item, str) or not item for item in alpn):
+                    return None
+                params['alpn'] = ','.join(alpn)
+            elif isinstance(alpn, str):
+                params['alpn'] = alpn
+            else:
+                return None
+        client_fingerprint = proxy.get('client-fingerprint')
+        if client_fingerprint not in (None, ''):
+            if not isinstance(client_fingerprint, str):
+                return None
+            params['fp'] = client_fingerprint
         if self._as_bool(proxy.get('skip-cert-verify')):
             params['allowInsecure'] = 1
         network = str(proxy.get('network') or 'tcp').strip().lower()
@@ -1726,7 +1765,10 @@ class merge:
                 if not isinstance(host, str):
                     return None
                 params['host'] = host
-            params['path'] = ws_opts.get('path', '/')
+            ws_path = ws_opts.get('path', '/')
+            if not isinstance(ws_path, str) or not ws_path:
+                return None
+            params['path'] = ws_path
         elif network == 'httpupgrade':
             params['type'] = 'httpupgrade'
             upgrade_opts = proxy.get('http-upgrade-opts') or proxy.get('httpupgrade-opts') or {}
@@ -1754,7 +1796,10 @@ class merge:
             if not isinstance(grpc_opts, dict):
                 return None
             if grpc_opts.get('grpc-service-name'):
-                params['serviceName'] = grpc_opts.get('grpc-service-name')
+                service_name = grpc_opts.get('grpc-service-name')
+                if not isinstance(service_name, str):
+                    return None
+                params['serviceName'] = service_name
         elif network not in ('tcp', 'none', ''):
             print(f"  -> Unsupported Trojan transport: {network}")
             return None
