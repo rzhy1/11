@@ -554,6 +554,43 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertNotEqual(self.merger.node_fingerprint(base),
                             self.merger.node_fingerprint(base.replace("obfs=http", "obfs=tls")))
 
+    def test_ssr_conversion_preserves_credentials_and_protocol_parameters(self):
+        from urllib.parse import parse_qs
+        proxy = {
+            "type": "ssr", "name": "SSR 测试",
+            "server": "ssr.example.com", "port": 8388,
+            "password": "p@ss/word:密", "cipher": "aes-256-cfb",
+            "protocol": "auth_aes128_md5", "obfs": "tls1.2_ticket_auth",
+            "obfs-param": "cdn.example.com",
+            "protocol-param": "auth user",
+        }
+        link = self.merger.clash_to_share_link(proxy)
+        self.assertTrue(link.startswith("ssr://"))
+        decoded = sub_merge.base64_decode(link.split("://", 1)[1])
+        main, query_string = decoded.split("/?", 1)
+        server, port, protocol, cipher, obfs, password_b64 = main.rsplit(":", 5)
+        self.assertEqual(server, "ssr.example.com")
+        self.assertEqual(port, "8388")
+        self.assertEqual(protocol, "auth_aes128_md5")
+        self.assertEqual(cipher, "aes-256-cfb")
+        self.assertEqual(obfs, "tls1.2_ticket_auth")
+        self.assertEqual(sub_merge.base64_decode(password_b64), "p@ss/word:密")
+        query = parse_qs(query_string)
+        self.assertEqual(sub_merge.base64_decode(query["obfsparam"][0]), "cdn.example.com")
+        self.assertEqual(sub_merge.base64_decode(query["protoparam"][0]), "auth user")
+        self.assertEqual(sub_merge.base64_decode(query["remarks"][0]), "SSR 测试")
+
+    def test_ssr_rejects_invalid_port_and_non_string_credentials(self):
+        base = {
+            "type": "ssr", "server": "ssr.example.com", "port": 8388,
+            "password": "secret", "cipher": "aes-256-cfb",
+            "protocol": "auth_aes128_md5", "obfs": "tls1.2_ticket_auth",
+        }
+        for extra in ({"port": True}, {"port": 8388.5}, {"password": 123},
+                      {"cipher": ["aes-256-cfb"]}, {"obfs-param": {"host": "x"}}):
+            with self.subTest(extra=extra):
+                self.assertIsNone(self.merger.clash_to_share_link({**base, **extra}))
+
     def test_hysteria2_port_hopping_and_tls_pin_are_preserved(self):
         link = self.merger.clash_to_share_link({
             "type": "hysteria2", "name": "HY2", "server": "hy2.example.com",
