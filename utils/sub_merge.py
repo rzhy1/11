@@ -683,7 +683,8 @@ class merge:
             return isinstance(value, dict)
 
         if network == 'tcp':
-            return 'vless_conversion_failed'
+            # Plain TCP is representable; do not report it as an inherent conversion failure.
+            return None
         if network == 'ws':
             options = proxy.get('ws-opts') or {}
             if not mapping(options) or not mapping(options.get('headers') or {}):
@@ -1031,7 +1032,8 @@ class merge:
                 else:
                     reason = 'naive_conversion_failed'
             elif protocol in ('wireguard', 'wg'):
-                peers = proxy.get('peers') or []
+                raw_peers = proxy.get('peers')
+                peers = [] if raw_peers is None else raw_peers
                 private_key = proxy.get('private-key') or proxy.get('private_key')
                 peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
                 public_key = peer.get('public-key') or peer.get('public_key') or proxy.get('public-key') or proxy.get('public_key')
@@ -2177,6 +2179,21 @@ class merge:
         return f"wireguard://{urllib.parse.quote(str(private_key), safe='')}@{self._uri_host(server)}:{port}/?{query_string}#{remarks_encoded}"
 
     @staticmethod
+    def _tls_mismatch_diagnostic_bucket(proxy):
+        """Summarize TLS state and present mismatched TLS-related field names only."""
+        fields = ('servername', 'sni', 'alpn', 'skip-cert-verify', 'client-fingerprint')
+        present = [key for key in fields if proxy.get(key) not in (None, '', False, [])]
+        enabled = merge._as_bool(proxy.get('tls'))
+        state = 'enabled' if enabled else 'disabled'
+        if not enabled and present:
+            return state + ':' + '+'.join(present)
+        if enabled and not present:
+            return 'enabled:no-options'
+        if not enabled and not present:
+            return 'disabled:no-options'
+        return state + ':' + '+'.join(present)
+
+    @staticmethod
     def _provider_headers(provider):
         raw = provider.get('header') or {}
         if not isinstance(raw, dict):
@@ -2214,19 +2231,19 @@ class merge:
                 return False
         elif exclude_types:
             matched = self._provider_name_matches(exclude_types, proxy_type)
-            if matched is not False:
+            if matched is True:
                 return False
 
         include_filter = provider.get('filter')
         if include_filter:
             matched = self._provider_name_matches(include_filter, name)
-            if matched is not True:
+            if matched is False:
                 return False
 
         exclude_filter = provider.get('exclude_filter')
         if exclude_filter:
             matched = self._provider_name_matches(exclude_filter, name)
-            if matched is not False:
+            if matched is True:
                 return False
         return True
 
@@ -2301,7 +2318,7 @@ class merge:
         )
         headers = {'User-Agent': 'v2rayN/6.0'}
         try:
-            max_download_bytes = int(self.format_config.get('max_download_bytes') or 20 * 1024 * 1024)
+            max_download_bytes = int(getattr(self, 'format_config', {}).get('max_download_bytes') or 20 * 1024 * 1024)
         except (TypeError, ValueError):
             max_download_bytes = 20 * 1024 * 1024
         unsupported_types = {}
