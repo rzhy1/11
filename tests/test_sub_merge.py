@@ -1662,7 +1662,7 @@ class FinalCollectionNormalizationTests(unittest.TestCase):
                 merged_text = sub_merge.base64_decode(output_file.read())
 
         self.assertIn("vless://", merged_text)
-        self.assertNotIn("ss://", merged_text)
+        self.assertFalse(any(line.strip().lower().startswith("ss://") for line in merged_text.splitlines()))
         self.assertIn("Finland-033", merged_text)
 
 
