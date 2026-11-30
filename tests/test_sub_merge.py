@@ -398,6 +398,26 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
                 self.assertIsNone(self.merger.clash_to_share_link({**base, **extra}))
                 self.assertEqual(self.merger._last_conversion_failure_reason, expected)
 
+    def test_conflicting_sni_aliases_are_rejected_for_tls_protocols(self):
+        cases = [
+            {"type": "vless", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "tls": True},
+            {"type": "vmess", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "tls": True},
+            {"type": "trojan", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "anytls", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "hysteria2", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "hysteria", "server": "example.com", "port": 443,
+             "up": "10 Mbps", "down": "20 Mbps"},
+            {"type": "tuic", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "password": "secret"},
+            {"type": "http", "server": "example.com", "port": 443, "tls": True},
+        ]
+        for proxy in cases:
+            with self.subTest(protocol=proxy["type"]):
+                candidate = {**proxy, "sni": "one.example.com", "servername": "two.example.com"}
+                self.assertIsNone(self.merger.clash_to_share_link(candidate))
+
     def test_tuic_conversion_keeps_credentials_and_standard_uri_options(self):
         link = self.merger.clash_to_share_link({
             "type": "tuic", "name": "TUIC", "server": "tuic.example.com",
