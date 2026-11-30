@@ -86,7 +86,7 @@ class update:
         return session
 
     def _get_session(self):
-        return self._session if self._session is not None else requests
+        return getattr(self, '_session', None) if getattr(self, '_session', None) is not None else requests
 
     @staticmethod
     def _is_disallowed_ip(ip_obj):
@@ -108,7 +108,7 @@ class update:
         parsed = urlparse(url.strip())
         if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname:
             return False, 'unsupported_scheme_or_host'
-        if self.allow_private_provider_urls:
+        if getattr(self, 'allow_private_provider_urls', False):
             return True, None
 
         hostname = parsed.hostname.strip().lower()
