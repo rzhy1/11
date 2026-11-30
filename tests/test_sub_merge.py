@@ -622,6 +622,22 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertIsNone(self.merger.clash_to_share_link({**base, "ports": "0,443"}))
         self.assertIsNone(self.merger.clash_to_share_link({**base, "ports": "443,70000"}))
 
+    def test_nonportable_protocols_have_explicit_diagnostics(self):
+        protocols = (
+            "ssh", "masque", "sudoku", "trusttunnel", "trust-tunnel",
+            "juicity", "shadow-tls", "shadowtls",
+        )
+        for protocol in protocols:
+            with self.subTest(protocol=protocol):
+                self.assertIsNone(self.merger.clash_to_share_link({
+                    "type": protocol, "server": "example.com", "port": 443,
+                    "password": "secret",
+                }))
+                self.assertEqual(
+                    self.merger._last_conversion_failure_reason,
+                    f"{protocol}_share_link_not_portable",
+                )
+
     def test_ssh_yaml_conversion_is_explicitly_rejected(self):
         proxy = {"type": "ssh", "server": "ssh.example.com", "port": 22,
                  "username": "root", "private-key": "PRIVATE KEY"}
