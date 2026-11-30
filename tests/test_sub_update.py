@@ -100,3 +100,46 @@ class ClashProviderDiscoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UrlAvailabilitySafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.updater = update.__new__(update)
+        self.updater.allow_private_provider_urls = False
+
+    def mock_response(self, status=200, headers=None):
+        response = Mock()
+        response.status_code = status
+        response.headers = headers or {}
+        response.close = Mock()
+        return response
+
+    def test_url_updated_rejects_empty_and_non_http_urls(self):
+        with patch.object(self.updater, "_is_safe_http_url", return_value=(False, "invalid")):
+            self.assertFalse(self.updater.url_updated(""))
+            self.assertFalse(self.updater.url_updated("file:///etc/passwd"))
+
+    def test_url_updated_closes_stream_and_accepts_200_non_html(self):
+        response = self.mock_response(headers={"Content-Length":"12", "Content-Type":"text/plain"})
+        with patch.object(self.updater, "_is_safe_http_url", return_value=(True,None)), \
+             patch("sub_update.requests.get", return_value=response) as request:
+            self.assertTrue(self.updater.url_updated("https://example.test/sub.txt"))
+            request.assert_called_once()
+            self.assertFalse(request.call_args.kwargs["allow_redirects"])
+            response.close.assert_called_once()
+
+    def test_url_updated_rejects_html_and_empty_response(self):
+        for headers in ({"Content-Type":"text/html"}, {"Content-Length":"0"}):
+            response = self.mock_response(headers=headers)
+            with patch.object(self.updater, "_is_safe_http_url", return_value=(True,None)), \
+                 patch("sub_update.requests.get", return_value=response):
+                self.assertFalse(self.updater.url_updated("https://example.test/"))
+                response.close.assert_called_once()
+
+    def test_url_updated_checks_redirect_destination(self):
+        redirect = self.mock_response(302, {"Location":"http://127.0.0.1/"})
+        with patch.object(self.updater, "_is_safe_http_url", side_effect=[(True,None),(False,"private")]) as safety, \
+             patch("sub_update.requests.get", return_value=redirect):
+            self.assertFalse(self.updater.url_updated("https://example.test/"))
+            self.assertEqual(safety.call_count, 2)
+            redirect.close.assert_called_once()
