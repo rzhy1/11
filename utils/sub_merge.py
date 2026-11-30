@@ -484,6 +484,16 @@ class merge:
         return host
 
     @staticmethod
+    def _resolve_sni(proxy):
+        """Resolve the common Clash SNI aliases without silently choosing conflicting values."""
+        sni = proxy.get('sni')
+        servername = proxy.get('servername')
+        if sni not in (None, '') and servername not in (None, ''):
+            if str(sni).strip().lower() != str(servername).strip().lower():
+                return None, True
+        return sni or servername, False
+
+    @staticmethod
     def _valid_server(value):
         return isinstance(value, str) and bool(value.strip())
 
@@ -983,6 +993,24 @@ class merge:
                     reason, self._last_conversion_failure_network = diagnostic
                 else:
                     reason = diagnostic
+            elif protocol == 'trojan':
+                sni = proxy.get('sni')
+                servername = proxy.get('servername')
+                alpn = proxy.get('alpn')
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'trojan_tls_cannot_be_disabled'
+                elif sni not in (None, '') and servername not in (None, '') and str(sni) != str(servername):
+                    reason = 'trojan_conflicting_sni'
+                elif alpn not in (None, '') and (
+                    not isinstance(alpn, (str, list, tuple)) or
+                    (isinstance(alpn, (list, tuple)) and
+                     (not alpn or any(not isinstance(item, str) or not item for item in alpn)))
+                ):
+                    reason = 'trojan_invalid_alpn'
+                elif proxy.get('client-fingerprint') not in (None, '') and not isinstance(proxy.get('client-fingerprint'), str):
+                    reason = 'trojan_invalid_client_fingerprint'
+                else:
+                    reason = 'trojan_unsupported_transport_or_option'
             elif protocol in ('http', 'socks5', 'socks'):
                 username, password = proxy.get('username'), proxy.get('password')
                 if proxy.get('headers'):
@@ -1479,8 +1507,11 @@ class merge:
                 vmess_config['path'] = paths[0] if paths else '/'
 
         if self._as_bool(proxy.get('tls')):
+            resolved_sni, sni_conflict = self._resolve_sni(proxy)
+            if sni_conflict:
+                return None
             vmess_config['tls'] = 'tls'
-            vmess_config['sni'] = proxy.get('servername') or proxy.get('sni') or vmess_config['host']
+            vmess_config['sni'] = resolved_sni or vmess_config['host']
             alpn = proxy.get('alpn')
             if alpn not in (None, ''):
                 vmess_config['alpn'] = ','.join(map(str, alpn)) if isinstance(alpn, (list, tuple)) else str(alpn)
@@ -1508,6 +1539,9 @@ class merge:
             return None
         reality_enabled = isinstance(reality_opts, dict) and bool(reality_opts)
         tls_enabled = self._as_bool(proxy.get('tls')) or reality_enabled
+        resolved_sni, sni_conflict = self._resolve_sni(proxy)
+        if tls_enabled and sni_conflict:
+            return None
         params = {
             'type': network,
             'security': 'reality' if reality_enabled else ('tls' if tls_enabled else 'none')
@@ -1532,9 +1566,8 @@ class merge:
             elif packet_encoding is not None:
                 return None
         if tls_enabled:
-            sni = proxy.get('servername') or proxy.get('sni', '')
-            if sni:
-                params['sni'] = sni
+            if resolved_sni:
+                params['sni'] = resolved_sni
             if proxy.get('client-fingerprint'):
                 params['fp'] = proxy.get('client-fingerprint')
             alpn = proxy.get('alpn')
@@ -1696,9 +1729,29 @@ class merge:
 
     def _clash_to_trojan(self, proxy, remarks_encoded):
         server, port, password = proxy.get('server'), proxy.get('port'), proxy.get('password')
-        if not self._valid_server(server) or not port or not password:
+        if not self._valid_server(server) or not self._valid_port(port) or password in (None, ''):
             return None
-        params = {'sni': proxy.get('sni') or proxy.get('servername') or server.strip()}
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
+        params = {'sni': sni or server.strip()}
+        alpn = proxy.get('alpn')
+        if alpn not in (None, ''):
+            if isinstance(alpn, (list, tuple)):
+                if not alpn or any(not isinstance(item, str) or not item for item in alpn):
+                    return None
+                params['alpn'] = ','.join(alpn)
+            elif isinstance(alpn, str):
+                params['alpn'] = alpn
+            else:
+                return None
+        client_fingerprint = proxy.get('client-fingerprint')
+        if client_fingerprint not in (None, ''):
+            if not isinstance(client_fingerprint, str):
+                return None
+            params['fp'] = client_fingerprint
         if self._as_bool(proxy.get('skip-cert-verify')):
             params['allowInsecure'] = 1
         network = str(proxy.get('network') or 'tcp').strip().lower()
@@ -1726,7 +1779,10 @@ class merge:
                 if not isinstance(host, str):
                     return None
                 params['host'] = host
-            params['path'] = ws_opts.get('path', '/')
+            ws_path = ws_opts.get('path', '/')
+            if not isinstance(ws_path, str) or not ws_path:
+                return None
+            params['path'] = ws_path
         elif network == 'httpupgrade':
             params['type'] = 'httpupgrade'
             upgrade_opts = proxy.get('http-upgrade-opts') or proxy.get('httpupgrade-opts') or {}
@@ -1754,7 +1810,10 @@ class merge:
             if not isinstance(grpc_opts, dict):
                 return None
             if grpc_opts.get('grpc-service-name'):
-                params['serviceName'] = grpc_opts.get('grpc-service-name')
+                service_name = grpc_opts.get('grpc-service-name')
+                if not isinstance(service_name, str):
+                    return None
+                params['serviceName'] = service_name
         elif network not in ('tcp', 'none', ''):
             print(f"  -> Unsupported Trojan transport: {network}")
             return None
@@ -1861,8 +1920,11 @@ class merge:
             return None
 
         params = {}
-        if proxy.get('sni'):
-            params['sni'] = proxy.get('sni')
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
+        if sni:
+            params['sni'] = sni
         if self._as_bool(proxy.get('insecure')) or self._as_bool(proxy.get('skip-cert-verify')):
             params['insecure'] = 1
         if proxy.get('obfs'):
@@ -1910,7 +1972,9 @@ class merge:
             return None
         params['upmbps'] = up
         params['downmbps'] = down
-        sni = proxy.get('sni') or proxy.get('servername')
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
         if sni:
             params['peer'] = sni
         if proxy.get('alpn') not in (None, ''):
@@ -1932,11 +1996,16 @@ class merge:
         if not self._valid_server(server) or not port or not password:
             return None
         params = {}
-        for key in ('sni', 'alpn', 'idle-session-check-interval',
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
+        for key in ('alpn', 'idle-session-check-interval',
                     'idle-session-timeout', 'min-idle-session'):
             value = proxy.get(key)
             if value not in (None, ''):
                 params[key] = ','.join(map(str, value)) if isinstance(value, (list, tuple)) else value
+        if sni:
+            params['sni'] = sni
         if proxy.get('client-fingerprint'):
             params['fp'] = proxy.get('client-fingerprint')
         if proxy.get('fingerprint'):
@@ -1971,8 +2040,10 @@ class merge:
             return None
 
         params = {}
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
         uri_names = {
-            'sni': 'sni',
             'alpn': 'alpn',
             'heartbeat-interval': 'heartbeat_interval',
             'disable-sni': 'disable_sni',
@@ -1990,6 +2061,8 @@ class merge:
                 if isinstance(value, bool):
                     value = str(value).lower()
                 params[target] = ','.join(map(str, value)) if isinstance(value, (list, tuple)) else value
+        if sni:
+            params['sni'] = sni
         if self._as_bool(proxy.get('skip-cert-verify')) or self._as_bool(proxy.get('allow-insecure')):
             params['allow_insecure'] = 1
         query_string = urllib.parse.urlencode(params)
@@ -2003,7 +2076,9 @@ class merge:
         if proxy.get('headers') or proxy.get('alpn'):
             return None
         params = {}
-        sni = proxy.get('sni') or proxy.get('servername')
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
         tls_enabled = self._as_bool(proxy.get('tls')) or bool(sni)
         if sni:
             params['sni'] = str(sni)

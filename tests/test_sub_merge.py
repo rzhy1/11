@@ -372,6 +372,52 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertNotIn("mport", query)
         self.assertEqual(query["alpn"], ["h3"])
 
+    def test_trojan_preserves_alpn_and_client_fingerprint(self):
+        link = self.merger.clash_to_share_link({
+            "type": "trojan", "name": "Trojan TLS", "server": "trojan.example.com",
+            "port": 443, "password": "secret", "sni": "sni.example.com",
+            "alpn": ["h2", "http/1.1"], "client-fingerprint": "chrome"
+        })
+        parsed, query = self.parse_link(link)
+        self.assertEqual(parsed.scheme, "trojan")
+        self.assertEqual(query["sni"], ["sni.example.com"])
+        self.assertEqual(query["alpn"], ["h2,http/1.1"])
+        self.assertEqual(query["fp"], ["chrome"])
+
+    def test_trojan_rejects_conflicting_or_impossible_tls_settings(self):
+        base = {
+            "type": "trojan", "server": "trojan.example.com",
+            "port": 443, "password": "secret"
+        }
+        for extra, expected in (
+            ({"sni": "a.example.com", "servername": "b.example.com"}, "trojan_conflicting_sni"),
+            ({"tls": False}, "trojan_tls_cannot_be_disabled"),
+            ({"alpn": ["h2", 1]}, "trojan_invalid_alpn"),
+        ):
+            with self.subTest(extra=extra):
+                self.assertIsNone(self.merger.clash_to_share_link({**base, **extra}))
+                self.assertEqual(self.merger._last_conversion_failure_reason, expected)
+
+    def test_conflicting_sni_aliases_are_rejected_for_tls_protocols(self):
+        cases = [
+            {"type": "vless", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "tls": True},
+            {"type": "vmess", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "tls": True},
+            {"type": "trojan", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "anytls", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "hysteria2", "server": "example.com", "port": 443, "password": "secret"},
+            {"type": "hysteria", "server": "example.com", "port": 443,
+             "up": "10 Mbps", "down": "20 Mbps"},
+            {"type": "tuic", "server": "example.com", "port": 443,
+             "uuid": "11111111-1111-1111-1111-111111111111", "password": "secret"},
+            {"type": "http", "server": "example.com", "port": 443, "tls": True},
+        ]
+        for proxy in cases:
+            with self.subTest(protocol=proxy["type"]):
+                candidate = {**proxy, "sni": "one.example.com", "servername": "two.example.com"}
+                self.assertIsNone(self.merger.clash_to_share_link(candidate))
+
     def test_tuic_conversion_keeps_credentials_and_standard_uri_options(self):
         link = self.merger.clash_to_share_link({
             "type": "tuic", "name": "TUIC", "server": "tuic.example.com",
