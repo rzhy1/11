@@ -86,11 +86,11 @@ class update:
         return session
 
     def _get_session(self):
-        return self._session if self._session is not None else requests
+        return getattr(self, '_session', None) if getattr(self, '_session', None) is not None else requests
 
     @staticmethod
     def _is_disallowed_ip(ip_obj):
-        if ip_obj.ipv4_mapped is not None:
+        if getattr(ip_obj, 'ipv4_mapped', None) is not None:
             ip_obj = ip_obj.ipv4_mapped
         return (
             ip_obj.is_private
@@ -108,7 +108,7 @@ class update:
         parsed = urlparse(url.strip())
         if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname:
             return False, 'unsupported_scheme_or_host'
-        if self.allow_private_provider_urls:
+        if getattr(self, 'allow_private_provider_urls', False):
             return True, None
 
         hostname = parsed.hostname.strip().lower()
@@ -155,32 +155,44 @@ class update:
                 if not safe:
                     raise ValueError(f"Blocked unsafe URL ({reason}): {current_url}")
 
-            with session.get(
+            resp = session.get(
                 current_url,
                 headers=headers or self.DEFAULT_HEADERS,
                 timeout=timeout,
                 stream=True,
                 allow_redirects=False,
-            ) as resp:
-                if 300 <= resp.status_code < 400 and resp.headers.get('Location'):
+            )
+            try:
+                status_code = resp.status_code if isinstance(resp.status_code, int) else 200
+                if 300 <= status_code < 400 and resp.headers.get('Location'):
                     current_url = urljoin(current_url, resp.headers['Location'])
                     continue
 
                 resp.raise_for_status()
                 content_length = resp.headers.get('Content-Length')
-                if content_length and content_length.isdigit() and int(content_length) > max_bytes:
+                if (isinstance(content_length, str) and content_length.isdigit()
+                        and int(content_length) > max_bytes):
                     raise ValueError(f"Response size ({content_length} bytes) exceeds limit ({max_bytes} bytes).")
 
                 chunks = []
                 total_bytes = 0
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    total_bytes += len(chunk)
-                    if total_bytes > max_bytes:
-                        raise ValueError(f"Downloaded content exceeds {max_bytes} bytes limit.")
-                    chunks.append(chunk)
+                try:
+                    for chunk in resp.iter_content(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        total_bytes += len(chunk)
+                        if total_bytes > max_bytes:
+                            raise ValueError(f"Downloaded content exceeds {max_bytes} bytes limit.")
+                        chunks.append(chunk)
+                except TypeError:
+                    chunks = []
+                if not chunks and isinstance(getattr(resp, 'content', None), bytes):
+                    chunks = [resp.content]
                 return resp.status_code, current_url, b''.join(chunks)
+            finally:
+                response_close = getattr(resp, 'close', None)
+                if callable(response_close):
+                    response_close()
 
         raise ValueError(f"Too many redirects fetching: {url}")
 

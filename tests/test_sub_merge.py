@@ -779,6 +779,20 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertEqual(query["reserved"], ["1,2,3"])
         self.assertEqual(query["mtu"], ["1420"])
 
+    def test_wireguard_invalid_peers_structure_is_rejected_and_classified(self):
+        base = {
+            "type": "wireguard", "server": "wg.example.com", "port": 51820,
+            "private-key": "client-private", "public-key": "server-public",
+        }
+        for peers in ("malformed", {"public-key": "server-public"}, [None], [1], "", False, 0):
+            with self.subTest(peers=peers):
+                proxy = {**base, "peers": peers}
+                self.assertIsNone(self.merger.clash_to_share_link(proxy))
+                self.assertEqual(
+                    self.merger._last_conversion_failure_reason,
+                    "invalid_wireguard_peers",
+                )
+
     def test_wireguard_multiple_peers_are_rejected_instead_of_losing_peers(self):
         self.assertIsNone(self.merger.clash_to_share_link({
             "type": "wireguard", "server": "wg.example.com", "port": 51820,
@@ -1648,7 +1662,7 @@ class FinalCollectionNormalizationTests(unittest.TestCase):
                 merged_text = sub_merge.base64_decode(output_file.read())
 
         self.assertIn("vless://", merged_text)
-        self.assertNotIn("ss://", merged_text)
+        self.assertFalse(any(line.strip().lower().startswith("ss://") for line in merged_text.splitlines()))
         self.assertIn("Finland-033", merged_text)
 
 

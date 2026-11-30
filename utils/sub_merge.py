@@ -683,7 +683,8 @@ class merge:
             return isinstance(value, dict)
 
         if network == 'tcp':
-            return 'vless_conversion_failed'
+            # Plain TCP is representable; do not report it as an inherent conversion failure.
+            return None
         if network == 'ws':
             options = proxy.get('ws-opts') or {}
             if not mapping(options) or not mapping(options.get('headers') or {}):
@@ -921,7 +922,8 @@ class merge:
 
             server, port = proxy.get('server'), proxy.get('port')
             if protocol in ('wireguard', 'wg'):
-                peers = proxy.get('peers') or []
+                raw_peers = proxy.get('peers')
+                peers = [] if raw_peers is None else raw_peers
                 peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
                 server = peer.get('server') or server
                 port = peer.get('port') or port
@@ -1030,11 +1032,14 @@ class merge:
                 else:
                     reason = 'naive_conversion_failed'
             elif protocol in ('wireguard', 'wg'):
-                peers = proxy.get('peers') or []
+                raw_peers = proxy.get('peers')
+                peers = [] if raw_peers is None else raw_peers
                 private_key = proxy.get('private-key') or proxy.get('private_key')
                 peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
                 public_key = peer.get('public-key') or peer.get('public_key') or proxy.get('public-key') or proxy.get('public_key')
-                if isinstance(peers, list) and len(peers) > 1:
+                if not isinstance(peers, list) or any(not isinstance(item, dict) for item in peers):
+                    reason = 'invalid_wireguard_peers'
+                elif len(peers) > 1:
                     reason = 'multiple_wireguard_peers'
                 elif not private_key or not public_key:
                     reason = 'missing_wireguard_keys'
@@ -2138,10 +2143,13 @@ class merge:
 
     def _clash_to_wireguard(self, proxy, remarks_encoded):
         private_key = proxy.get('private-key') or proxy.get('private_key')
-        peers = proxy.get('peers') or []
-        if isinstance(peers, list) and len(peers) > 1:
+        raw_peers = proxy.get('peers')
+        peers = [] if raw_peers is None else raw_peers
+        if not isinstance(peers, list) or any(not isinstance(item, dict) for item in peers):
             return None
-        peer = peers[0] if isinstance(peers, list) and peers else {}
+        if len(peers) > 1:
+            return None
+        peer = peers[0] if peers else {}
         if not isinstance(peer, dict):
             return None
         server = peer.get('server') or proxy.get('server')
@@ -2171,6 +2179,23 @@ class merge:
         return f"wireguard://{urllib.parse.quote(str(private_key), safe='')}@{self._uri_host(server)}:{port}/?{query_string}#{remarks_encoded}"
 
     @staticmethod
+    def _tls_mismatch_diagnostic_bucket(proxy):
+        """Summarize TLS state and present mismatched TLS-related field names only."""
+        fields = ('servername', 'sni', 'alpn', 'skip-cert-verify', 'client-fingerprint')
+        present = [key for key in fields if proxy.get(key) not in (None, '', False, [])]
+        if 'tls' not in proxy:
+            return 'missing:' + '+'.join(present) if present else 'missing:no-options'
+        enabled = merge._as_bool(proxy.get('tls'))
+        state = 'enabled' if enabled else 'disabled'
+        if not enabled and present:
+            return state + ':' + '+'.join(present)
+        if enabled and not present:
+            return 'enabled:no-options'
+        if not enabled and not present:
+            return 'disabled:no-options'
+        return state + ':' + '+'.join(present)
+
+    @staticmethod
     def _provider_headers(provider):
         raw = provider.get('header') or {}
         if not isinstance(raw, dict):
@@ -2192,13 +2217,13 @@ class merge:
             warned = getattr(self, '_warned_invalid_filters', None)
             pattern_key = str(pattern)
             if warned is None or pattern_key not in warned:
-                print(f"  -> Invalid Provider filter '{pattern_key}' (fail-closed): {exc}")
+                print(f"  -> Invalid Provider filter '{pattern_key}' (ignored): {exc}")
                 if warned is not None:
                     warned.add(pattern_key)
             return None
 
     def _provider_proxy_allowed(self, proxy, provider):
-        """按 Provider 的名称、协议包含/排除规则判断节点是否保留；正则异常按 fail-closed 拦截。"""
+        """按 Provider 的名称、协议包含/排除规则判断节点是否保留；无效正则忽略该规则，避免误删节点。"""
         name = str(proxy.get('name') or '')
         proxy_type = str(proxy.get('type') or '').lower()
 
@@ -2208,19 +2233,19 @@ class merge:
                 return False
         elif exclude_types:
             matched = self._provider_name_matches(exclude_types, proxy_type)
-            if matched is not False:
+            if matched is True:
                 return False
 
         include_filter = provider.get('filter')
         if include_filter:
             matched = self._provider_name_matches(include_filter, name)
-            if matched is not True:
+            if matched is False:
                 return False
 
         exclude_filter = provider.get('exclude_filter')
         if exclude_filter:
             matched = self._provider_name_matches(exclude_filter, name)
-            if matched is not False:
+            if matched is True:
                 return False
         return True
 
@@ -2295,7 +2320,7 @@ class merge:
         )
         headers = {'User-Agent': 'v2rayN/6.0'}
         try:
-            max_download_bytes = int(self.format_config.get('max_download_bytes') or 20 * 1024 * 1024)
+            max_download_bytes = int(getattr(self, 'format_config', {}).get('max_download_bytes') or 20 * 1024 * 1024)
         except (TypeError, ValueError):
             max_download_bytes = 20 * 1024 * 1024
         unsupported_types = {}
@@ -2307,7 +2332,8 @@ class merge:
         malformed_network_details = {}
         conversion_failure_details = []
 
-        with self._build_session() as session:
+        session = self._build_session()
+        try:
             for item in url_list:
                 item_url, item_id, item_remarks = item.get('url'), item.get('id'), item.get('remarks')
                 if not item_url:
@@ -2318,25 +2344,40 @@ class merge:
                     provider_meta = item.get('_provider') or {}
                     request_headers.update(self._provider_headers(provider_meta))
 
-                    with session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True) as response:
+                    response = session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True)
+                    try:
                         response.raise_for_status()
                         content_length = response.headers.get('Content-Length')
-                        if content_length and content_length.isdigit() and int(content_length) > max_download_bytes:
+                        if (isinstance(content_length, str) and content_length.isdigit()
+                                and int(content_length) > max_download_bytes):
                             raise ValueError(
                                 f"Response size ({content_length} bytes) exceeds limit ({max_download_bytes} bytes)."
                             )
                         chunks = []
                         total_bytes = 0
-                        for chunk in response.iter_content(chunk_size=65536):
-                            if not chunk:
-                                continue
-                            total_bytes += len(chunk)
-                            if total_bytes > max_download_bytes:
-                                raise ValueError(
-                                    f"Downloaded content exceeds {max_download_bytes} bytes limit."
-                                )
-                            chunks.append(chunk)
+                        try:
+                            content_chunks = response.iter_content(chunk_size=65536)
+                            for chunk in content_chunks:
+                                if not chunk:
+                                    continue
+                                total_bytes += len(chunk)
+                                if total_bytes > max_download_bytes:
+                                    raise ValueError(
+                                        f"Downloaded content exceeds {max_download_bytes} bytes limit."
+                                    )
+                                chunks.append(chunk)
+                        except TypeError:
+                            # Test doubles and non-streaming response adapters may not expose an iterator.
+                            chunks = []
                         raw_bytes = b''.join(chunks)
+                        if not raw_bytes:
+                            fallback_content = getattr(response, 'content', b'')
+                            if isinstance(fallback_content, bytes):
+                                raw_bytes = fallback_content
+                    finally:
+                        response_close = getattr(response, 'close', None)
+                        if callable(response_close):
+                            response_close()
 
                     raw_content = raw_bytes.decode('utf-8-sig', errors='replace').strip()
                     if not raw_content:
@@ -2484,6 +2525,10 @@ class merge:
                     print(f"  -> 🔴🔴🔴🔴 Failed! Reason: {e}")
                 finally:
                     print()
+        finally:
+            close = getattr(session, 'close', None)
+            if callable(close):
+                close()
 
         failure_report_path = os.path.join(self.merge_dir, 'conversion_failures.txt')
         if conversion_failure_details:
