@@ -1972,7 +1972,9 @@ class merge:
             return None
         params['upmbps'] = up
         params['downmbps'] = down
-        sni = proxy.get('sni') or proxy.get('servername')
+        sni, sni_conflict = self._resolve_sni(proxy)
+        if sni_conflict:
+            return None
         if sni:
             params['peer'] = sni
         if proxy.get('alpn') not in (None, ''):
