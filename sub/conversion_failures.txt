@@ -1,11 +1,27 @@
 Clash proxy conversion failure report
-Total failures: 5
+Total failures: 8
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
 
 ========================================================================
 [1] Protocol: socks5
+Reason: unsupported_socks5_tls_option
+TLS diagnostic: missing:skip-cert-verify
+Source ID: 20
+Source remarks: ⭐github.com
+Node name: sg|9317|puddincat07@Telegram
+Original YAML proxy (sensitive values redacted; network preserved):
+name: sg|9317|puddincat07@Telegram
+password: '[REDACTED]'
+port: 1080
+server: '[REDACTED]'
+skip-cert-verify: true
+type: socks5
+username: '[REDACTED]'
+
+========================================================================
+[2] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 20
@@ -20,8 +36,8 @@ type: socks5
 udp: true
 
 ========================================================================
-[2] Protocol: anytls
-Reason: missing_required_field_or_unsupported_option
+[3] Protocol: anytls
+Reason: anytls_conversion_failed
 TLS diagnostic: missing:servername+sni+skip-cert-verify+client-fingerprint
 Source ID: 30
 Source remarks: ⭐github.com
@@ -40,7 +56,7 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[3] Protocol: socks5
+[4] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 42
@@ -56,7 +72,25 @@ type: socks5
 udp: true
 
 ========================================================================
-[4] Protocol: vmess
+[5] Protocol: socks5
+Reason: unsupported_socks5_tls_option
+TLS diagnostic: missing:skip-cert-verify
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 🇹🇭TH_1|395KB/s|S001-260618 [d591c4191f8f]
+Original YAML proxy (sensitive values redacted; network preserved):
+name: 🇹🇭TH_1|395KB/s|S001-260618 [d591c4191f8f]
+password: '[REDACTED]'
+port: 62000
+server: '[REDACTED]'
+skip-cert-verify: true
+sub_tag: S001-260618
+type: socks5
+username: '[REDACTED]'
+udp: true
+
+========================================================================
+[6] Protocol: vmess
 Reason: vmess_unsupported_network
 TLS diagnostic: enabled:servername
 Source ID: 48
@@ -75,7 +109,23 @@ type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
-[5] Protocol: socks5
+[7] Protocol: socks5
+Reason: unsupported_socks5_tls_option
+TLS diagnostic: missing:skip-cert-verify
+Source ID: 49
+Source remarks: MrErrorSan Clash Profile / PuddinCat
+Node name: sg|9317|puddincat07@Telegram
+Original YAML proxy (sensitive values redacted; network preserved):
+name: sg|9317|puddincat07@Telegram
+password: '[REDACTED]'
+port: 1080
+server: '[REDACTED]'
+skip-cert-verify: true
+type: socks5
+username: '[REDACTED]'
+
+========================================================================
+[8] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 49
