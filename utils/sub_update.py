@@ -301,26 +301,31 @@ class update:
             try:
                 providers = self._collect_clash_providers(profile['url'])
                 # Successful parsing (including an explicitly empty provider map) is authoritative.
-                if profile.get('providers') != providers:
-                    profile['providers'] = providers
-                    changed = True
-                profile['_provider_refresh'] = {
-                    'last_success_utc': datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
+                prior = profile.get('_provider_refresh') or {}
+                metadata = {
+                    'last_success_utc': prior.get('last_success_utc') or datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
                     'provider_count': len(providers),
                     'status': 'success',
                     'last_error': None,
                 }
-                changed = True
+                if profile.get('providers') != providers:
+                    profile['providers'] = providers
+                    changed = True
+                if prior != metadata:
+                    profile['_provider_refresh'] = metadata
+                    changed = True
                 print(f"Clash Profile [{profile.get('id')}] refreshed: {len(providers)} remote providers.")
             except Exception as e:
                 prior = profile.get('_provider_refresh') or {}
-                profile['_provider_refresh'] = {
+                metadata = {
                     **prior,
                     'status': 'error',
                     'last_error': str(e)[:500],
-                    'last_attempt_utc': datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
                 }
-                changed = True
+                if prior.get('status') != 'error' or prior.get('last_error') != metadata['last_error']:
+                    metadata['last_attempt_utc'] = datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
+                    profile['_provider_refresh'] = metadata
+                    changed = True
                 print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
             except Exception as e:
                 print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
