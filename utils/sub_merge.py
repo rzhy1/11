@@ -921,7 +921,8 @@ class merge:
 
             server, port = proxy.get('server'), proxy.get('port')
             if protocol in ('wireguard', 'wg'):
-                peers = proxy.get('peers') or []
+                raw_peers = proxy.get('peers')
+                peers = [] if raw_peers is None else raw_peers
                 peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
                 server = peer.get('server') or server
                 port = peer.get('port') or port
@@ -2140,7 +2141,8 @@ class merge:
 
     def _clash_to_wireguard(self, proxy, remarks_encoded):
         private_key = proxy.get('private-key') or proxy.get('private_key')
-        peers = proxy.get('peers') or []
+        raw_peers = proxy.get('peers')
+        peers = [] if raw_peers is None else raw_peers
         if not isinstance(peers, list) or any(not isinstance(item, dict) for item in peers):
             return None
         if len(peers) > 1:
