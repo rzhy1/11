@@ -835,6 +835,43 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
             **base, "plugin-opts": {"mode": "tls"}
         }))
 
+    def test_shadowsocks_shadowtls_plugin_options_are_preserved(self):
+        from urllib.parse import parse_qs, urlsplit
+        base = {
+            "type": "ss", "server": "ss.example.com", "port": 8388,
+            "password": "secret", "cipher": "chacha20-ietf-poly1305",
+            "plugin": "shadow-tls",
+            "plugin-opts": {
+                "host": "www.example.com",
+                "password": "shadow-secret",
+                "version": 3,
+            },
+        }
+        link = self.merger.clash_to_share_link(base)
+        self.assertTrue(link.startswith("ss://"))
+        plugin = parse_qs(urlsplit(link).query)["plugin"][0]
+        self.assertEqual(
+            plugin,
+            "shadow-tls;host=www.example.com;password=shadow-secret;version=3",
+        )
+        changed = {**base, "plugin-opts": {**base["plugin-opts"], "version": 2}}
+        self.assertNotEqual(
+            self.merger.node_fingerprint(link),
+            self.merger.node_fingerprint(self.merger.clash_to_share_link(changed)),
+        )
+
+    def test_standalone_shadowtls_is_explicitly_non_portable(self):
+        for protocol in ("shadow-tls", "shadowtls"):
+            with self.subTest(protocol=protocol):
+                self.assertIsNone(self.merger.clash_to_share_link({
+                    "type": protocol, "server": "example.com", "port": 443,
+                    "password": "secret",
+                }))
+                self.assertEqual(
+                    self.merger._last_conversion_failure_reason,
+                    f"{protocol}_share_link_not_portable",
+                )
+
     def test_conversion_failure_reason_is_recorded(self):
         proxy = {"type": "http", "server": "proxy.example.com", "port": 8080,
                  "headers": {"Host": ["alt.example.com"]}}
