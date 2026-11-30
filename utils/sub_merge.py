@@ -709,6 +709,7 @@ class merge:
                     return 'vless_multiple_tcp_http_hosts_or_paths'
                 if any(not isinstance(value, str) for value in list(hosts) + list(paths)):
                     return 'vless_invalid_tcp_http_hosts_or_paths'
+                return None
         if network == 'ws':
             options = proxy.get('ws-opts') or {}
             if not mapping(options) or not mapping(options.get('headers') or {}):
