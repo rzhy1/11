@@ -921,6 +921,38 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
             **base, "plugin-opts": {"mode": "tls"}
         }))
 
+    def test_v2ray_plugin_options_and_boolean_flags_are_preserved(self):
+        from urllib.parse import parse_qs, urlsplit
+        link = self.merger.clash_to_share_link({
+            "type": "ss", "server": "ss.example.com", "port": 8388,
+            "password": "secret", "cipher": "chacha20-ietf-poly1305",
+            "plugin": "v2ray-plugin",
+            "plugin-opts": {
+                "mode": "websocket", "host": "cdn.example.com",
+                "path": "/ws", "tls": True, "mux": True, "fast-open": False,
+            },
+        })
+        plugin = parse_qs(urlsplit(link).query)["plugin"][0]
+        self.assertEqual(
+            plugin,
+            "v2ray-plugin;mode=websocket;host=cdn.example.com;path=/ws;tls;mux",
+        )
+
+    def test_ss_plugin_rejects_nested_option_values_and_invalid_names(self):
+        base = {
+            "type": "ss", "server": "ss.example.com", "port": 8388,
+            "password": "secret", "cipher": "chacha20-ietf-poly1305",
+            "plugin": "v2ray-plugin",
+        }
+        for extra in (
+            {"plugin-opts": {"mode": ["websocket"]}},
+            {"plugin-opts": {"mode": {"value": "websocket"}}},
+            {"plugin-opts": {"bad;key": "value"}},
+            {"plugin": ["v2ray-plugin"]},
+        ):
+            with self.subTest(extra=extra):
+                self.assertIsNone(self.merger.clash_to_share_link({**base, **extra}))
+
     def test_shadowsocks_shadowtls_plugin_options_are_preserved(self):
         from urllib.parse import parse_qs, urlsplit
         base = {
