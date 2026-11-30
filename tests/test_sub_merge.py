@@ -784,7 +784,7 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
             "type": "wireguard", "server": "wg.example.com", "port": 51820,
             "private-key": "client-private", "public-key": "server-public",
         }
-        for peers in ("malformed", {"public-key": "server-public"}, [None], [1]):
+        for peers in ("malformed", {"public-key": "server-public"}, [None], [1], "", False, 0):
             with self.subTest(peers=peers):
                 proxy = {**base, "peers": peers}
                 self.assertIsNone(self.merger.clash_to_share_link(proxy))
