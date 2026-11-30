@@ -1736,7 +1736,7 @@ class merge:
             return None
         if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
             return None
-        params = {'sni': sni or servername or server.strip()}
+        params = {'sni': sni or server.strip()}
         alpn = proxy.get('alpn')
         if alpn not in (None, ''):
             if isinstance(alpn, (list, tuple)):
