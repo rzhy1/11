@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 4
+Total failures: 5
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -19,7 +19,26 @@ type: socks5
 udp: true
 
 ========================================================================
-[2] Protocol: socks5
+[2] Protocol: anytls
+Reason: missing_required_field_or_unsupported_option
+Source ID: 30
+Source remarks: ⭐github.com
+Node name: 🇮🇹 意大利-0E481F5D
+Original YAML proxy (sensitive values redacted; network preserved):
+name: 🇮🇹 意大利-0E481F5D
+type: anytls
+server: '[REDACTED]'
+port: 5002
+client-fingerprint: chrome
+fp: chrome
+insecure: '1'
+password: '[REDACTED]'
+servername: iosapps.itunes.apple.com
+skip-cert-verify: true
+sni: it-hrgv6p.9966690.xyz
+
+========================================================================
+[3] Protocol: socks5
 Reason: incomplete_socks5_auth
 Source ID: 42
 Source remarks: ⭐github.com
@@ -34,7 +53,7 @@ type: socks5
 udp: true
 
 ========================================================================
-[3] Protocol: vmess
+[4] Protocol: vmess
 Reason: vmess_unsupported_network
 Source ID: 48
 Source remarks: ⭐github.com
@@ -52,7 +71,7 @@ type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
-[4] Protocol: socks5
+[5] Protocol: socks5
 Reason: incomplete_socks5_auth
 Source ID: 49
 Source remarks: MrErrorSan Clash Profile / PuddinCat
