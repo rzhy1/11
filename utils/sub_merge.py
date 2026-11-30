@@ -2344,7 +2344,8 @@ class merge:
                     provider_meta = item.get('_provider') or {}
                     request_headers.update(self._provider_headers(provider_meta))
 
-                    with session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True) as response:
+                    response = session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True)
+                    try:
                         response.raise_for_status()
                         content_length = response.headers.get('Content-Length')
                         if content_length and content_length.isdigit() and int(content_length) > max_download_bytes:
@@ -2367,6 +2368,10 @@ class merge:
                             fallback_content = getattr(response, 'content', b'')
                             if isinstance(fallback_content, bytes):
                                 raw_bytes = fallback_content
+                    finally:
+                        response_close = getattr(response, 'close', None)
+                        if callable(response_close):
+                            response_close()
 
                     raw_content = raw_bytes.decode('utf-8-sig', errors='replace').strip()
                     if not raw_content:
