@@ -7,6 +7,7 @@ Original share URI: unavailable for Clash YAML input; the source node is shown b
 ========================================================================
 [1] Protocol: socks5
 Reason: incomplete_socks5_auth
+TLS diagnostic: missing:no-options
 Source ID: 20
 Source remarks: ⭐github.com
 Node name: it|cc8d|puddincat07@Telegram
@@ -21,6 +22,7 @@ udp: true
 ========================================================================
 [2] Protocol: anytls
 Reason: missing_required_field_or_unsupported_option
+TLS diagnostic: missing:servername+sni+skip-cert-verify+client-fingerprint
 Source ID: 30
 Source remarks: ⭐github.com
 Node name: 🇮🇹 意大利-0E481F5D
@@ -33,13 +35,14 @@ client-fingerprint: chrome
 fp: chrome
 insecure: '1'
 password: '[REDACTED]'
-servername: iosapps.itunes.apple.com
+servername: '[REDACTED]'
 skip-cert-verify: true
-sni: it-hrgv6p.9966690.xyz
+sni: '[REDACTED]'
 
 ========================================================================
 [3] Protocol: socks5
 Reason: incomplete_socks5_auth
+TLS diagnostic: missing:no-options
 Source ID: 42
 Source remarks: ⭐github.com
 Node name: ❓Other_90|307KB/s|P002-260618 [c0b3b312046c]
@@ -55,6 +58,7 @@ udp: true
 ========================================================================
 [4] Protocol: vmess
 Reason: vmess_unsupported_network
+TLS diagnostic: enabled:servername
 Source ID: 48
 Source remarks: ⭐github.com
 Node name: CA 🇨🇦 | @Raydikalx | 65FA1A
@@ -65,7 +69,7 @@ name: CA 🇨🇦 | @Raydikalx | 65FA1A
 network: xhttp
 port: 443
 server: '[REDACTED]'
-servername: xcrouse23ed.iranpuls.ir
+servername: '[REDACTED]'
 tls: true
 type: vmess
 uuid: '[REDACTED]'
@@ -73,6 +77,7 @@ uuid: '[REDACTED]'
 ========================================================================
 [5] Protocol: socks5
 Reason: incomplete_socks5_auth
+TLS diagnostic: missing:no-options
 Source ID: 49
 Source remarks: MrErrorSan Clash Profile / PuddinCat
 Node name: it|cc8d|puddincat07@Telegram
