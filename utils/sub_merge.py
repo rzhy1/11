@@ -1076,7 +1076,9 @@ class merge:
                 else:
                     reason = 'hysteria2_conversion_failed'
             elif protocol == 'hysteria':
-                if self._hysteria_mbps(proxy.get('up')) is None or self._hysteria_mbps(proxy.get('down')) is None:
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'hysteria_tls_cannot_be_disabled'
+                elif self._hysteria_mbps(proxy.get('up')) is None or self._hysteria_mbps(proxy.get('down')) is None:
                     reason = 'invalid_or_missing_hysteria_bandwidth'
                 elif str(proxy.get('protocol') or 'udp').lower() not in ('udp', 'wechat-video', 'faketcp'):
                     reason = 'unsupported_hysteria_protocol'
