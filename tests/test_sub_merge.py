@@ -409,6 +409,10 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
              "network": "ws", "ws-opts": {"max-early-data": "invalid"}},
             {**base, "type": "trojan", "password": "secret", "network": "ws",
              "ws-opts": {"max-early-data": -1}},
+            {**base, "type": "vmess", "uuid": "11111111-1111-1111-1111-111111111111",
+             "network": "ws", "ws-opts": {"max-early-data": True}},
+            {**base, "type": "trojan", "password": "secret", "network": "ws",
+             "ws-opts": {"max-early-data": 1.5}},
         ]
         for proxy in cases:
             with self.subTest(protocol=proxy["type"]):
