@@ -372,6 +372,48 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertNotIn("mport", query)
         self.assertEqual(query["alpn"], ["h3"])
 
+    def test_vmess_websocket_early_data_is_preserved(self):
+        proxy = {
+            "type": "vmess", "name": "VMess WS", "server": "vmess.example.com",
+            "port": 443, "uuid": "11111111-1111-1111-1111-111111111111",
+            "network": "ws", "ws-opts": {
+                "path": "/ws", "headers": {"Host": "cdn.example.com"},
+                "max-early-data": 2048, "early-data-header-name": "Sec-WebSocket-Protocol"
+            }
+        }
+        link = self.merger.clash_to_share_link(proxy)
+        payload = json.loads(sub_merge.base64_decode(link.split("://", 1)[1]))
+        self.assertEqual(payload["ed"], 2048)
+        self.assertEqual(payload["eh"], "Sec-WebSocket-Protocol")
+        self.assertEqual(payload["path"], "/ws")
+
+    def test_trojan_websocket_early_data_is_preserved(self):
+        from urllib.parse import parse_qs, urlsplit
+        link = self.merger.clash_to_share_link({
+            "type": "trojan", "server": "trojan.example.com", "port": 443,
+            "password": "secret", "network": "ws",
+            "ws-opts": {
+                "path": "/ws", "headers": {"Host": "cdn.example.com"},
+                "max-early-data": 2048, "early-data-header-name": "Sec-WebSocket-Protocol"
+            }
+        })
+        query = parse_qs(urlsplit(link).query)
+        self.assertEqual(query["ed"], ["2048"])
+        self.assertEqual(query["eh"], ["Sec-WebSocket-Protocol"])
+        self.assertEqual(query["path"], ["/ws"])
+
+    def test_vmess_and_trojan_reject_invalid_websocket_early_data(self):
+        base = {"server": "example.com", "port": 443}
+        cases = [
+            {**base, "type": "vmess", "uuid": "11111111-1111-1111-1111-111111111111",
+             "network": "ws", "ws-opts": {"max-early-data": "invalid"}},
+            {**base, "type": "trojan", "password": "secret", "network": "ws",
+             "ws-opts": {"max-early-data": -1}},
+        ]
+        for proxy in cases:
+            with self.subTest(protocol=proxy["type"]):
+                self.assertIsNone(self.merger.clash_to_share_link(proxy))
+
     def test_trojan_preserves_alpn_and_client_fingerprint(self):
         link = self.merger.clash_to_share_link({
             "type": "trojan", "name": "Trojan TLS", "server": "trojan.example.com",
