@@ -1944,10 +1944,12 @@ class merge:
                 return None
             port_text = str(port)
 
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
         strict_hysteria_uri = self._strict_hysteria_uri()
         # 安全相关与不可表达的证书选项始终拒绝；限速/调优参数受 strict_hysteria_uri 控制。
         if any(proxy.get(key) not in (None, '', False, [], {})
-               for key in ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts')):
+               for key in ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts', 'client-fingerprint')):
             return None
         if strict_hysteria_uri:
             if any(proxy.get(key) not in (None, '', False, [], {})
@@ -1995,6 +1997,8 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server):
             return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
         params = {}
         auth = proxy.get('auth-str') or proxy.get('auth')
         if auth:
@@ -2008,7 +2012,7 @@ class merge:
             return None
         unsupported_options = (
             'ports', 'recv-window-conn', 'recv-window', 'ca', 'ca-str',
-            'fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
+            'fingerprint', 'client-fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
             'name-cert-verify', 'certificate', 'private-key'
         )
         if any(proxy.get(key) not in (None, '', False, [], {}) for key in unsupported_options):
@@ -2036,7 +2040,9 @@ class merge:
 
     def _clash_to_anytls(self, proxy, remarks_encoded):
         server, port, password = proxy.get('server'), proxy.get('port'), proxy.get('password')
-        if not self._valid_server(server) or not port or not password:
+        if not self._valid_server(server) or not self._valid_port(port) or password in (None, ''):
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
             return None
         params = {}
         sni, sni_conflict = self._resolve_sni(proxy)
@@ -2066,6 +2072,8 @@ class merge:
         token = proxy.get('token')
         uuid, password = proxy.get('uuid'), proxy.get('password')
         if not self._valid_server(server) or not self._valid_port(port):
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
             return None
         if token not in (None, ''):
             if uuid not in (None, '') or password not in (None, ''):
@@ -2116,7 +2124,7 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server) or not port:
             return None
-        if proxy.get('headers') or proxy.get('alpn'):
+        if proxy.get('headers') or proxy.get('alpn') or proxy.get('client-fingerprint'):
             return None
         params = {}
         sni, sni_conflict = self._resolve_sni(proxy)
@@ -2145,7 +2153,10 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server) or not port:
             return None
-        if proxy.get('headers') or proxy.get('alpn') or proxy.get('sni') or proxy.get('servername'):
+        if (proxy.get('headers') or proxy.get('alpn') or proxy.get('sni') or proxy.get('servername')
+                or self._as_bool(proxy.get('tls')) or proxy.get('client-fingerprint')
+                or proxy.get('fingerprint') or self._as_bool(proxy.get('skip-cert-verify'))
+                or self._as_bool(proxy.get('insecure'))):
             return None
         username, password = proxy.get('username'), proxy.get('password')
         has_username = username not in (None, '')
@@ -2289,9 +2300,11 @@ class merge:
         has_password = password not in (None, '')
         if has_username != has_password:
             return None
-        if (proxy.get('servername') or proxy.get('sni') or
+        if ('tls' in proxy and not self._as_bool(proxy.get('tls'))) or (
+                proxy.get('servername') or proxy.get('sni') or
                 self._as_bool(proxy.get('insecure')) or self._as_bool(proxy.get('skip-cert-verify')) or
-                proxy.get('headers')):
+                proxy.get('headers') or proxy.get('alpn') or
+                proxy.get('client-fingerprint') or proxy.get('fingerprint')):
             return None
         params = {}
         if 'padding' in proxy:
