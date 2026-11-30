@@ -143,3 +143,57 @@ class UrlAvailabilitySafetyTests(unittest.TestCase):
             self.assertFalse(self.updater.url_updated("https://example.test/"))
             self.assertEqual(safety.call_count, 2)
             redirect.close.assert_called_once()
+
+
+class ProviderCacheRefreshTests(unittest.TestCase):
+    def setUp(self):
+        self.updater = update.__new__(update)
+        self.updater.raw_list = [{
+            "id": "profile-1", "enabled": True, "type": "clash_profile",
+            "url": "https://example.test/profile.yaml",
+            "providers": [{"name": "old", "url": "https://old.test/list"}],
+        }]
+        self.saved = Mock()
+        self.updater._save_list = self.saved
+
+    def test_successful_refresh_replaces_cache_and_records_diagnostics(self):
+        fresh = [{"name": "new", "url": "https://new.test/list"}]
+        with patch.object(self.updater, "_collect_clash_providers", return_value=fresh):
+            self.updater.update_clash_profiles()
+        profile = self.updater.raw_list[0]
+        self.assertEqual(profile["providers"], fresh)
+        self.assertEqual(profile["_provider_refresh"]["status"], "success")
+        self.assertEqual(profile["_provider_refresh"]["provider_count"], 1)
+        self.assertIsNone(profile["_provider_refresh"]["last_error"])
+        self.assertTrue(profile["_provider_refresh"]["last_success_utc"].endswith("Z"))
+        self.saved.assert_called_once()
+
+    def test_successful_empty_refresh_clears_stale_cache(self):
+        with patch.object(self.updater, "_collect_clash_providers", return_value=[]):
+            self.updater.update_clash_profiles()
+        profile = self.updater.raw_list[0]
+        self.assertEqual(profile["providers"], [])
+        self.assertEqual(profile["_provider_refresh"]["status"], "success")
+        self.assertEqual(profile["_provider_refresh"]["provider_count"], 0)
+        self.saved.assert_called_once()
+
+    def test_failed_refresh_preserves_cache_and_records_error(self):
+        cached = self.updater.raw_list[0]["providers"].copy()
+        with patch.object(self.updater, "_collect_clash_providers", side_effect=RuntimeError("fetch failed")):
+            self.updater.update_clash_profiles()
+        profile = self.updater.raw_list[0]
+        self.assertEqual(profile["providers"], cached)
+        self.assertEqual(profile["_provider_refresh"]["status"], "error")
+        self.assertEqual(profile["_provider_refresh"]["last_error"], "fetch failed")
+        self.assertTrue(profile["_provider_refresh"]["last_attempt_utc"].endswith("Z"))
+        self.saved.assert_called_once()
+
+    def test_unchanged_successful_refresh_does_not_rewrite_file(self):
+        cached = self.updater.raw_list[0]["providers"]
+        self.updater.raw_list[0]["_provider_refresh"] = {
+            "status": "success", "provider_count": 1, "last_error": None,
+            "last_success_utc": "2026-01-01T00:00:00Z"
+        }
+        with patch.object(self.updater, "_collect_clash_providers", return_value=cached):
+            self.updater.update_clash_profiles()
+        self.saved.assert_not_called()
