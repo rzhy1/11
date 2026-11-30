@@ -3,6 +3,7 @@ name: Test sub_merge
 on:
   push:
     branches:
+      - master
       - improve-sub-merge-2026-11
   pull_request:
     branches:
