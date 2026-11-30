@@ -1034,7 +1034,9 @@ class merge:
                 private_key = proxy.get('private-key') or proxy.get('private_key')
                 peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
                 public_key = peer.get('public-key') or peer.get('public_key') or proxy.get('public-key') or proxy.get('public_key')
-                if isinstance(peers, list) and len(peers) > 1:
+                if not isinstance(peers, list) or any(not isinstance(item, dict) for item in peers):
+                    reason = 'invalid_wireguard_peers'
+                elif len(peers) > 1:
                     reason = 'multiple_wireguard_peers'
                 elif not private_key or not public_key:
                     reason = 'missing_wireguard_keys'
@@ -2139,9 +2141,11 @@ class merge:
     def _clash_to_wireguard(self, proxy, remarks_encoded):
         private_key = proxy.get('private-key') or proxy.get('private_key')
         peers = proxy.get('peers') or []
-        if isinstance(peers, list) and len(peers) > 1:
+        if not isinstance(peers, list) or any(not isinstance(item, dict) for item in peers):
             return None
-        peer = peers[0] if isinstance(peers, list) and peers else {}
+        if len(peers) > 1:
+            return None
+        peer = peers[0] if peers else {}
         if not isinstance(peer, dict):
             return None
         server = peer.get('server') or proxy.get('server')
