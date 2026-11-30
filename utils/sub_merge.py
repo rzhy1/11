@@ -1177,7 +1177,14 @@ class merge:
             elif protocol == 'ssr':
                 required = ('password', 'cipher', 'protocol', 'obfs')
                 missing = [key for key in required if proxy.get(key) in (None, '')]
-                reason = 'missing_required_field' if missing else 'unsupported_protocol'
+                if missing:
+                    reason = 'missing_required_field'
+                elif (not all(isinstance(proxy.get(key), str) for key in required)
+                      or any(proxy.get(key) not in (None, '') and not isinstance(proxy.get(key), str)
+                             for key in ('obfs-param', 'protocol-param'))):
+                    reason = 'invalid_ssr_field_type'
+                else:
+                    reason = 'ssr_conversion_failed'
             elif protocol == 'mieru':
                 username, password = proxy.get('username'), proxy.get('password')
                 port_range = proxy.get('port-range')
@@ -1928,14 +1935,14 @@ class merge:
         cipher = proxy.get('cipher') or proxy.get('method')
         ssr_protocol = proxy.get('protocol')
         obfs = proxy.get('obfs')
-        if not self._valid_server(server) or not all([port, password is not None, cipher, ssr_protocol, obfs]):
+        if (not self._valid_server(server) or not self._valid_port(port)
+                or not isinstance(password, str) or not password
+                or not all(isinstance(value, str) and value for value in (cipher, ssr_protocol, obfs))):
             return None
-        try:
-            port_number = int(port)
-        except (TypeError, ValueError):
-            return None
-        if not 1 <= port_number <= 65535:
-            return None
+        for optional_value in (proxy.get('obfs-param'), proxy.get('protocol-param')):
+            if optional_value not in (None, '') and not isinstance(optional_value, str):
+                return None
+        port_number = int(port)
 
         def ssr_b64(value):
             return base64.urlsafe_b64encode(str(value).encode('utf-8')).decode('ascii').rstrip('=')
