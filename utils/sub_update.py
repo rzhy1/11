@@ -197,20 +197,41 @@ class update:
         raise ValueError(f"Too many redirects fetching: {url}")
 
     def url_updated(self, url):
-        """流式检查远程链接是否可用（只检查响应头与状态码，不下载整份正文）。"""
+        """安全检查订阅候选链接：逐跳验证URL、禁用自动重定向且不下载正文。"""
         if not isinstance(url, str) or not url.strip():
             return False
+        current_url = url.strip()
         session = self._get_session()
-        try:
-            with session.get(url, headers=self.DEFAULT_HEADERS, timeout=(5, 10), stream=True) as resp:
-                if resp.status_code != 200:
-                    return False
-                content_length = resp.headers.get('Content-Length')
-                if content_length and content_length.isdigit() and int(content_length) == 0:
-                    return False
-                return True
-        except requests.RequestException:
-            return False
+        for _ in range(6):
+            safe, reason = self._is_safe_http_url(current_url)
+            if not safe:
+                print(f"URL availability check blocked ({reason}): {current_url}")
+                return False
+            try:
+                resp = session.get(
+                    current_url, headers=self.DEFAULT_HEADERS, timeout=(5, 10),
+                    stream=True, allow_redirects=False,
+                )
+                try:
+                    if 300 <= resp.status_code < 400 and resp.headers.get('Location'):
+                        current_url = urljoin(current_url, resp.headers['Location'])
+                        continue
+                    if resp.status_code != 200:
+                        return False
+                    length = resp.headers.get('Content-Length')
+                    if length and length.isdigit() and int(length) == 0:
+                        return False
+                    content_type = str(resp.headers.get('Content-Type', '')).lower()
+                    if 'text/html' in content_type:
+                        return False
+                    return True
+                finally:
+                    close = getattr(resp, 'close', None)
+                    if callable(close):
+                        close()
+            except requests.RequestException:
+                return False
+        return False
 
     def update_main(self):
         changed = False
@@ -279,14 +300,32 @@ class update:
         for profile in profiles:
             try:
                 providers = self._collect_clash_providers(profile['url'])
-                if providers:
-                    if profile.get('providers') != providers:
-                        profile['providers'] = providers
-                        changed = True
-                    print(f"Clash Profile [{profile.get('id')}] discovered {len(providers)} remote providers.")
-                else:
-                    print(f"Clash Profile [{profile.get('id')}] has no providers; keeping cached provider list.")
+                # Successful parsing (including an explicitly empty provider map) is authoritative.
+                prior = profile.get('_provider_refresh') or {}
+                metadata = {
+                    'last_success_utc': prior.get('last_success_utc') or datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
+                    'provider_count': len(providers),
+                    'status': 'success',
+                    'last_error': None,
+                }
+                if profile.get('providers') != providers:
+                    profile['providers'] = providers
+                    changed = True
+                if prior != metadata:
+                    profile['_provider_refresh'] = metadata
+                    changed = True
+                print(f"Clash Profile [{profile.get('id')}] refreshed: {len(providers)} remote providers.")
             except Exception as e:
+                prior = profile.get('_provider_refresh') or {}
+                metadata = {
+                    **prior,
+                    'status': 'error',
+                    'last_error': str(e)[:500],
+                }
+                if prior.get('status') != 'error' or prior.get('last_error') != metadata['last_error']:
+                    metadata['last_attempt_utc'] = datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
+                    profile['_provider_refresh'] = metadata
+                    changed = True
                 print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
 
         if changed:

@@ -31,6 +31,7 @@ jobs:
         chmod +x ./subconverter/subconverter-linux-amd64 
         python3 main.py
     - name: Commit change
+      id: commit
       run: |
         git config --local user.email "actions@github.com"
         git config --local user.name "GitHub Actions"
@@ -38,8 +39,15 @@ jobs:
         git add ./sub
         git add ./update
         git add README.md
-        git commit -m "$(date '+%Y-%m-%d %H:%M:%S')"
+        if git diff --cached --quiet; then
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          echo "No repository changes to commit."
+          exit 0
+        fi
+        git commit -m "$(date '+%Y-%m-%d %H:%M:%S') [skip ci]"
+        echo "changed=true" >> "$GITHUB_OUTPUT"
     - name: Push
+      if: steps.commit.outputs.changed == 'true'
       uses:  ad-m/github-push-action@master
       with:
         branch: master
