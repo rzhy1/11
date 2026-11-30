@@ -2217,13 +2217,13 @@ class merge:
             warned = getattr(self, '_warned_invalid_filters', None)
             pattern_key = str(pattern)
             if warned is None or pattern_key not in warned:
-                print(f"  -> Invalid Provider filter '{pattern_key}' (fail-closed): {exc}")
+                print(f"  -> Invalid Provider filter '{pattern_key}' (ignored): {exc}")
                 if warned is not None:
                     warned.add(pattern_key)
             return None
 
     def _provider_proxy_allowed(self, proxy, provider):
-        """按 Provider 的名称、协议包含/排除规则判断节点是否保留；正则异常按 fail-closed 拦截。"""
+        """按 Provider 的名称、协议包含/排除规则判断节点是否保留；无效正则忽略该规则，避免误删节点。"""
         name = str(proxy.get('name') or '')
         proxy_type = str(proxy.get('type') or '').lower()
 
