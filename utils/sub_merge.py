@@ -2332,7 +2332,8 @@ class merge:
         malformed_network_details = {}
         conversion_failure_details = []
 
-        with self._build_session() as session:
+        session = self._build_session()
+        try:
             for item in url_list:
                 item_url, item_id, item_remarks = item.get('url'), item.get('id'), item.get('remarks')
                 if not item_url:
@@ -2362,6 +2363,10 @@ class merge:
                                 )
                             chunks.append(chunk)
                         raw_bytes = b''.join(chunks)
+                        if not raw_bytes:
+                            fallback_content = getattr(response, 'content', b'')
+                            if isinstance(fallback_content, bytes):
+                                raw_bytes = fallback_content
 
                     raw_content = raw_bytes.decode('utf-8-sig', errors='replace').strip()
                     if not raw_content:
@@ -2509,6 +2514,10 @@ class merge:
                     print(f"  -> 🔴🔴🔴🔴 Failed! Reason: {e}")
                 finally:
                     print()
+        finally:
+            close = getattr(session, 'close', None)
+            if callable(close):
+                close()
 
         failure_report_path = os.path.join(self.merge_dir, 'conversion_failures.txt')
         if conversion_failure_details:
