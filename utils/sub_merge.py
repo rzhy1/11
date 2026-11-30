@@ -508,6 +508,18 @@ class merge:
         return str(value).strip().lower() in ('1', 'true', 'yes', 'on', 'enabled')
 
     @staticmethod
+    def _positive_integer(value):
+        """Parse a strictly positive integer without accepting bools or lossy float coercion."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value > 0 else None
+        if isinstance(value, str) and re.fullmatch(r'\d+', value):
+            parsed = int(value)
+            return parsed if parsed > 0 else None
+        return None
+
+    @staticmethod
     def _valid_port(value):
         """验证单端口是否为 1-65535 的十进制整数，不接受 bool/浮点/空白混淆值。"""
         if isinstance(value, bool) or value is None:
@@ -740,10 +752,7 @@ class merge:
                 return 'vless_invalid_transport_host'
             max_early_data = options.get('max-early-data')
             if max_early_data not in (None, '', 0, '0'):
-                try:
-                    if int(max_early_data) <= 0:
-                        return 'vless_invalid_ws_early_data'
-                except (TypeError, ValueError):
+                if merge._positive_integer(max_early_data) is None:
                     return 'vless_invalid_ws_early_data'
             early_data_header = options.get('early-data-header-name')
             if early_data_header not in (None, '') and not isinstance(early_data_header, str):
@@ -855,12 +864,7 @@ class merge:
             if not merge._as_bool(options.get('v2ray-http-upgrade')):
                 max_early_data = options.get('max-early-data')
                 if max_early_data not in (None, '', 0, '0'):
-                    if isinstance(max_early_data, bool):
-                        return 'vmess_invalid_ws_early_data'
-                    try:
-                        if int(max_early_data) <= 0:
-                            return 'vmess_invalid_ws_early_data'
-                    except (TypeError, ValueError):
+                    if merge._positive_integer(max_early_data) is None:
                         return 'vmess_invalid_ws_early_data'
                 early_data_header = options.get('early-data-header-name')
                 if early_data_header not in (None, '') and not isinstance(early_data_header, str):
@@ -1410,13 +1414,8 @@ class merge:
             if not self._as_bool(ws_opts.get('v2ray-http-upgrade')):
                 max_early_data = ws_opts.get('max-early-data')
                 if max_early_data not in (None, '', 0, '0'):
-                    if isinstance(max_early_data, bool):
-                        return None
-                    try:
-                        early_data_size = int(max_early_data)
-                    except (TypeError, ValueError):
-                        return None
-                    if early_data_size <= 0:
+                    early_data_size = self._positive_integer(max_early_data)
+                    if early_data_size is None:
                         return None
                     vmess_config['ed'] = early_data_size
                 early_data_header = ws_opts.get('early-data-header-name')
@@ -1673,11 +1672,8 @@ class merge:
             params['path'] = ws_opts.get('path', '/')
             max_early_data = ws_opts.get('max-early-data')
             if max_early_data not in (None, '', 0, '0'):
-                try:
-                    early_data_size = int(max_early_data)
-                except (TypeError, ValueError):
-                    return None
-                if early_data_size <= 0:
+                early_data_size = self._positive_integer(max_early_data)
+                if early_data_size is None:
                     return None
                 params['ed'] = str(early_data_size)
             early_data_header = ws_opts.get('early-data-header-name')
@@ -1819,13 +1815,8 @@ class merge:
             if not self._as_bool(ws_opts.get('v2ray-http-upgrade')):
                 max_early_data = ws_opts.get('max-early-data')
                 if max_early_data not in (None, '', 0, '0'):
-                    if isinstance(max_early_data, bool):
-                        return None
-                    try:
-                        early_data_size = int(max_early_data)
-                    except (TypeError, ValueError):
-                        return None
-                    if early_data_size <= 0:
+                    early_data_size = self._positive_integer(max_early_data)
+                    if early_data_size is None:
                         return None
                     params['ed'] = early_data_size
                 early_data_header = ws_opts.get('early-data-header-name')
