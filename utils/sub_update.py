@@ -90,7 +90,7 @@ class update:
 
     @staticmethod
     def _is_disallowed_ip(ip_obj):
-        if ip_obj.ipv4_mapped is not None:
+        if getattr(ip_obj, 'ipv4_mapped', None) is not None:
             ip_obj = ip_obj.ipv4_mapped
         return (
             ip_obj.is_private
