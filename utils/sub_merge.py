@@ -852,6 +852,19 @@ class merge:
             failure = single_value_failure(host)
             if failure:
                 return failure
+            if not merge._as_bool(options.get('v2ray-http-upgrade')):
+                max_early_data = options.get('max-early-data')
+                if max_early_data not in (None, '', 0, '0'):
+                    if isinstance(max_early_data, bool):
+                        return 'vmess_invalid_ws_early_data'
+                    try:
+                        if int(max_early_data) <= 0:
+                            return 'vmess_invalid_ws_early_data'
+                    except (TypeError, ValueError):
+                        return 'vmess_invalid_ws_early_data'
+                early_data_header = options.get('early-data-header-name')
+                if early_data_header not in (None, '') and not isinstance(early_data_header, str):
+                    return 'vmess_invalid_ws_early_data'
         elif network == 'http':
             options = proxy.get('http-opts') or {}
             if not is_mapping(options):
@@ -1390,7 +1403,27 @@ class merge:
             if not isinstance(host, str):
                 return None
             vmess_config['host'] = host
-            vmess_config['path'] = ws_opts.get('path', '/')
+            ws_path = ws_opts.get('path', '/')
+            if not isinstance(ws_path, str) or not ws_path:
+                return None
+            vmess_config['path'] = ws_path
+            if not self._as_bool(ws_opts.get('v2ray-http-upgrade')):
+                max_early_data = ws_opts.get('max-early-data')
+                if max_early_data not in (None, '', 0, '0'):
+                    if isinstance(max_early_data, bool):
+                        return None
+                    try:
+                        early_data_size = int(max_early_data)
+                    except (TypeError, ValueError):
+                        return None
+                    if early_data_size <= 0:
+                        return None
+                    vmess_config['ed'] = early_data_size
+                early_data_header = ws_opts.get('early-data-header-name')
+                if early_data_header not in (None, ''):
+                    if not isinstance(early_data_header, str):
+                        return None
+                    vmess_config['eh'] = early_data_header
         elif network == 'http':
             http_opts = proxy.get('http-opts') or {}
             if not isinstance(http_opts, dict):
@@ -1783,6 +1816,23 @@ class merge:
             if not isinstance(ws_path, str) or not ws_path:
                 return None
             params['path'] = ws_path
+            if not self._as_bool(ws_opts.get('v2ray-http-upgrade')):
+                max_early_data = ws_opts.get('max-early-data')
+                if max_early_data not in (None, '', 0, '0'):
+                    if isinstance(max_early_data, bool):
+                        return None
+                    try:
+                        early_data_size = int(max_early_data)
+                    except (TypeError, ValueError):
+                        return None
+                    if early_data_size <= 0:
+                        return None
+                    params['ed'] = early_data_size
+                early_data_header = ws_opts.get('early-data-header-name')
+                if early_data_header not in (None, ''):
+                    if not isinstance(early_data_header, str):
+                        return None
+                    params['eh'] = early_data_header
         elif network == 'httpupgrade':
             params['type'] = 'httpupgrade'
             upgrade_opts = proxy.get('http-upgrade-opts') or proxy.get('httpupgrade-opts') or {}
