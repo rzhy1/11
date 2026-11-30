@@ -1030,10 +1030,22 @@ class merge:
                     reason = 'trojan_unsupported_transport_or_option'
             elif protocol in ('http', 'socks5', 'socks'):
                 username, password = proxy.get('username'), proxy.get('password')
-                if proxy.get('headers'):
+                if str(proxy.get('type') or '').lower() == 'https' and 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'https_tls_cannot_be_disabled'
+                elif protocol == 'http' and 'tls' in proxy and not self._as_bool(proxy.get('tls')) and (proxy.get('sni') or proxy.get('servername')):
+                    reason = 'http_conflicting_tls_sni'
+                elif proxy.get('headers'):
                     reason = 'unsupported_headers'
                 elif proxy.get('alpn'):
                     reason = 'unsupported_alpn'
+                elif protocol in ('socks5', 'socks') and (
+                    self._as_bool(proxy.get('tls')) or proxy.get('client-fingerprint')
+                    or proxy.get('fingerprint') or self._as_bool(proxy.get('skip-cert-verify'))
+                    or self._as_bool(proxy.get('insecure'))
+                ):
+                    reason = 'unsupported_socks5_tls_option'
+                elif protocol == 'http' and proxy.get('client-fingerprint'):
+                    reason = 'unsupported_http_client_fingerprint'
                 elif protocol in ('socks5', 'socks') and ((username not in (None, '')) != (password not in (None, ''))):
                     reason = 'incomplete_socks5_auth'
                 elif protocol in ('socks5', 'socks') and (proxy.get('sni') or proxy.get('servername')):
@@ -1043,10 +1055,12 @@ class merge:
             elif protocol in ('hysteria2', 'hy2'):
                 password = proxy.get('password') or proxy.get('auth-str') or proxy.get('auth')
                 ech_opts = proxy.get('ech-opts') or {}
-                security_unsupported = ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts')
+                security_unsupported = ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts', 'client-fingerprint')
                 tuning_unsupported = ('up', 'down', 'bbr-profile', 'obfs-min-packet-size', 'obfs-max-packet-size', 'handshake-timeout')
                 if not password:
                     reason = 'missing_hysteria2_auth'
+                elif 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'hysteria2_tls_cannot_be_disabled'
                 elif any(proxy.get(key) not in (None, '', False, [], {}) for key in security_unsupported):
                     reason = 'unsupported_hysteria2_security_option'
                 elif strict_hysteria_uri and any(proxy.get(key) not in (None, '', False, [], {}) for key in tuning_unsupported):
@@ -1062,22 +1076,33 @@ class merge:
                 else:
                     reason = 'hysteria2_conversion_failed'
             elif protocol == 'hysteria':
-                if self._hysteria_mbps(proxy.get('up')) is None or self._hysteria_mbps(proxy.get('down')) is None:
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'hysteria_tls_cannot_be_disabled'
+                elif self._hysteria_mbps(proxy.get('up')) is None or self._hysteria_mbps(proxy.get('down')) is None:
                     reason = 'invalid_or_missing_hysteria_bandwidth'
                 elif str(proxy.get('protocol') or 'udp').lower() not in ('udp', 'wechat-video', 'faketcp'):
                     reason = 'unsupported_hysteria_protocol'
                 elif any(proxy.get(key) not in (None, '', False, [], {}) for key in (
                     'ports', 'recv-window-conn', 'recv-window', 'ca', 'ca-str',
-                    'fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
+                    'fingerprint', 'client-fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
                     'name-cert-verify', 'certificate', 'private-key'
                 )):
                     reason = 'unsupported_hysteria_option'
                 else:
                     reason = 'hysteria_conversion_failed'
+            elif protocol == 'anytls':
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'anytls_tls_cannot_be_disabled'
+                elif not proxy.get('password'):
+                    reason = 'missing_anytls_password'
+                else:
+                    reason = 'anytls_conversion_failed'
             elif protocol == 'tuic':
                 token = proxy.get('token')
                 uuid, password = proxy.get('uuid'), proxy.get('password')
-                if token not in (None, '') and (uuid not in (None, '') or password not in (None, '')):
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'tuic_tls_cannot_be_disabled'
+                elif token not in (None, '') and (uuid not in (None, '') or password not in (None, '')):
                     reason = 'conflicting_tuic_auth'
                 elif token in (None, '') and (not uuid or password in (None, '')):
                     reason = 'missing_tuic_auth'
@@ -1091,7 +1116,9 @@ class merge:
             elif protocol == 'naive':
                 username, password = proxy.get('username'), proxy.get('password')
                 extra_headers = proxy.get('extra-headers')
-                if (username not in (None, '')) != (password not in (None, '')):
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'naive_tls_cannot_be_disabled'
+                elif (username not in (None, '')) != (password not in (None, '')):
                     reason = 'incomplete_naive_auth'
                 elif (proxy.get('servername') or proxy.get('sni') or
                         self._as_bool(proxy.get('insecure')) or self._as_bool(proxy.get('skip-cert-verify')) or
@@ -1308,6 +1335,8 @@ class merge:
             if protocol == 'hy':
                 protocol = 'hysteria'
             elif protocol == 'https':
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    return None
                 protocol = 'http'
                 if 'tls' not in proxy or proxy.get('tls') is None:
                     proxy = dict(proxy, tls=True)
@@ -1944,10 +1973,12 @@ class merge:
                 return None
             port_text = str(port)
 
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
         strict_hysteria_uri = self._strict_hysteria_uri()
         # 安全相关与不可表达的证书选项始终拒绝；限速/调优参数受 strict_hysteria_uri 控制。
         if any(proxy.get(key) not in (None, '', False, [], {})
-               for key in ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts')):
+               for key in ('name-cert-verify', 'ca', 'ca-str', 'certificate', 'private-key', 'realm-opts', 'client-fingerprint')):
             return None
         if strict_hysteria_uri:
             if any(proxy.get(key) not in (None, '', False, [], {})
@@ -1995,6 +2026,8 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server):
             return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+            return None
         params = {}
         auth = proxy.get('auth-str') or proxy.get('auth')
         if auth:
@@ -2008,7 +2041,7 @@ class merge:
             return None
         unsupported_options = (
             'ports', 'recv-window-conn', 'recv-window', 'ca', 'ca-str',
-            'fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
+            'fingerprint', 'client-fingerprint', 'fast-open', 'disable-mtu-discovery', 'obfs-protocol',
             'name-cert-verify', 'certificate', 'private-key'
         )
         if any(proxy.get(key) not in (None, '', False, [], {}) for key in unsupported_options):
@@ -2036,7 +2069,9 @@ class merge:
 
     def _clash_to_anytls(self, proxy, remarks_encoded):
         server, port, password = proxy.get('server'), proxy.get('port'), proxy.get('password')
-        if not self._valid_server(server) or not port or not password:
+        if not self._valid_server(server) or not self._valid_port(port) or password in (None, ''):
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
             return None
         params = {}
         sni, sni_conflict = self._resolve_sni(proxy)
@@ -2066,6 +2101,8 @@ class merge:
         token = proxy.get('token')
         uuid, password = proxy.get('uuid'), proxy.get('password')
         if not self._valid_server(server) or not self._valid_port(port):
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
             return None
         if token not in (None, ''):
             if uuid not in (None, '') or password not in (None, ''):
@@ -2116,11 +2153,13 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server) or not port:
             return None
-        if proxy.get('headers') or proxy.get('alpn'):
+        if proxy.get('headers') or proxy.get('alpn') or proxy.get('client-fingerprint'):
             return None
         params = {}
         sni, sni_conflict = self._resolve_sni(proxy)
         if sni_conflict:
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')) and sni:
             return None
         tls_enabled = self._as_bool(proxy.get('tls')) or bool(sni)
         if sni:
@@ -2145,7 +2184,10 @@ class merge:
         server, port = proxy.get('server'), proxy.get('port')
         if not self._valid_server(server) or not port:
             return None
-        if proxy.get('headers') or proxy.get('alpn') or proxy.get('sni') or proxy.get('servername'):
+        if (proxy.get('headers') or proxy.get('alpn') or proxy.get('sni') or proxy.get('servername')
+                or self._as_bool(proxy.get('tls')) or proxy.get('client-fingerprint')
+                or proxy.get('fingerprint') or self._as_bool(proxy.get('skip-cert-verify'))
+                or self._as_bool(proxy.get('insecure'))):
             return None
         username, password = proxy.get('username'), proxy.get('password')
         has_username = username not in (None, '')
@@ -2289,9 +2331,11 @@ class merge:
         has_password = password not in (None, '')
         if has_username != has_password:
             return None
-        if (proxy.get('servername') or proxy.get('sni') or
+        if ('tls' in proxy and not self._as_bool(proxy.get('tls'))) or (
+                proxy.get('servername') or proxy.get('sni') or
                 self._as_bool(proxy.get('insecure')) or self._as_bool(proxy.get('skip-cert-verify')) or
-                proxy.get('headers')):
+                proxy.get('headers') or proxy.get('alpn') or
+                proxy.get('client-fingerprint') or proxy.get('fingerprint')):
             return None
         params = {}
         if 'padding' in proxy:
