@@ -2355,15 +2355,20 @@ class merge:
                             )
                         chunks = []
                         total_bytes = 0
-                        for chunk in response.iter_content(chunk_size=65536):
-                            if not chunk:
-                                continue
-                            total_bytes += len(chunk)
-                            if total_bytes > max_download_bytes:
-                                raise ValueError(
-                                    f"Downloaded content exceeds {max_download_bytes} bytes limit."
-                                )
-                            chunks.append(chunk)
+                        try:
+                            content_chunks = response.iter_content(chunk_size=65536)
+                            for chunk in content_chunks:
+                                if not chunk:
+                                    continue
+                                total_bytes += len(chunk)
+                                if total_bytes > max_download_bytes:
+                                    raise ValueError(
+                                        f"Downloaded content exceeds {max_download_bytes} bytes limit."
+                                    )
+                                chunks.append(chunk)
+                        except TypeError:
+                            # Test doubles and non-streaming response adapters may not expose an iterator.
+                            chunks = []
                         raw_bytes = b''.join(chunks)
                         if not raw_bytes:
                             fallback_content = getattr(response, 'content', b'')
