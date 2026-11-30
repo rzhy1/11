@@ -1030,7 +1030,11 @@ class merge:
                     reason = 'trojan_unsupported_transport_or_option'
             elif protocol in ('http', 'socks5', 'socks'):
                 username, password = proxy.get('username'), proxy.get('password')
-                if proxy.get('headers'):
+                if str(proxy.get('type') or '').lower() == 'https' and 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    reason = 'https_tls_cannot_be_disabled'
+                elif protocol == 'http' and 'tls' in proxy and not self._as_bool(proxy.get('tls')) and (proxy.get('sni') or proxy.get('servername')):
+                    reason = 'http_conflicting_tls_sni'
+                elif proxy.get('headers'):
                     reason = 'unsupported_headers'
                 elif proxy.get('alpn'):
                     reason = 'unsupported_alpn'
@@ -1329,6 +1333,8 @@ class merge:
             if protocol == 'hy':
                 protocol = 'hysteria'
             elif protocol == 'https':
+                if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
+                    return None
                 protocol = 'http'
                 if 'tls' not in proxy or proxy.get('tls') is None:
                     proxy = dict(proxy, tls=True)
@@ -2150,6 +2156,8 @@ class merge:
         params = {}
         sni, sni_conflict = self._resolve_sni(proxy)
         if sni_conflict:
+            return None
+        if 'tls' in proxy and not self._as_bool(proxy.get('tls')) and sni:
             return None
         tls_enabled = self._as_bool(proxy.get('tls')) or bool(sni)
         if sni:
