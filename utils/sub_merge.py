@@ -2183,6 +2183,8 @@ class merge:
         """Summarize TLS state and present mismatched TLS-related field names only."""
         fields = ('servername', 'sni', 'alpn', 'skip-cert-verify', 'client-fingerprint')
         present = [key for key in fields if proxy.get(key) not in (None, '', False, [])]
+        if 'tls' not in proxy:
+            return 'missing:' + '+'.join(present) if present else 'missing:no-options'
         enabled = merge._as_bool(proxy.get('tls'))
         state = 'enabled' if enabled else 'disabled'
         if not enabled and present:
