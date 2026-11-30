@@ -1373,12 +1373,16 @@ class ConversionFailureReportTests(unittest.TestCase):
         failure = {
             'protocol': 'vless',
             'reason': 'vless_unsupported_network',
+            'tls_diagnostic': 'disabled:servername+sni',
             'source_id': 7,
             'source_remarks': 'diagnostic-source',
             'proxy': {
                 'name': 'broken-vless',
                 'type': 'vless',
                 'server': 'secret.example.com',
+                'servername': 'sni-secret.example.com',
+                'sni': 'alternate-secret.example.com',
+                'ws-opts': {'headers': {'Host': 'cdn-secret.example.com'}},
                 'port': 443,
                 'uuid': '11111111-1111-1111-1111-111111111111',
                 'password': 'top-secret',
@@ -1395,7 +1399,11 @@ class ConversionFailureReportTests(unittest.TestCase):
         self.assertIn('tcp#🍎94@oneclickvpnkeys-vless://[REDACTED_URI]', report)
         self.assertIn('broken-vless', report)
         self.assertIn('vless_unsupported_network', report)
+        self.assertIn('TLS diagnostic: disabled:servername+sni', report)
         self.assertNotIn('secret.example.com', report)
+        self.assertNotIn('sni-secret.example.com', report)
+        self.assertNotIn('alternate-secret.example.com', report)
+        self.assertNotIn('cdn-secret.example.com', report)
         self.assertNotIn('11111111-1111-1111-1111-111111111111@secret.example.com', report)
         self.assertNotIn('11111111-1111-1111-1111-111111111111', report)
         self.assertNotIn('top-secret', report)

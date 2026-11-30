@@ -1227,8 +1227,9 @@ class merge:
             'uuid', 'password', 'passwd', 'username', 'user', 'auth', 'auth-str',
             'token', 'secret', 'psk', 'obfs-password', 'pre-shared-key', 'userkey',
             'private-key', 'privatekey', 'client-key', 'certificate',
-            'server', 'server-name', 'address', 'ip', 'ipv6', 'dns',
-            'allowed-ips', 'endpoint', 'obfs-param', 'protocol-param'
+            'server', 'server-name', 'servername', 'sni', 'host', 'host-name',
+            'address', 'ip', 'ipv6', 'dns', 'allowed-ips', 'endpoint',
+            'obfs-param', 'protocol-param'
         }:
             return '[REDACTED]'
         if isinstance(value, dict):
@@ -1274,6 +1275,7 @@ class merge:
                 '=' * 72,
                 f'[{index}] Protocol: {failure.get("protocol") or "unknown"}',
                 f'Reason: {failure.get("reason") or "conversion_failed"}',
+                f'TLS diagnostic: {failure.get("tls_diagnostic") or "not_available"}',
                 f'Source ID: {failure.get("source_id") if failure.get("source_id") is not None else "unknown"}',
                 f'Source remarks: {safe_remarks}',
                 f'Node name: {safe_name}',
@@ -2602,6 +2604,7 @@ class merge:
                                         conversion_failure_details.append({
                                             'protocol': proxy_type,
                                             'reason': 'output_protocol_mismatch',
+                                            'tls_diagnostic': self._tls_mismatch_diagnostic_bucket(proxy_data),
                                             'source_id': item_id,
                                             'source_remarks': item_remarks,
                                             'proxy': dict(proxy_dict),
@@ -2620,6 +2623,7 @@ class merge:
                                     conversion_failure_details.append({
                                         'protocol': proxy_type,
                                         'reason': reason,
+                                        'tls_diagnostic': self._tls_mismatch_diagnostic_bucket(proxy_data),
                                         'source_id': item_id,
                                         'source_remarks': item_remarks,
                                         'proxy': dict(proxy_dict),
