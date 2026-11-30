@@ -2348,7 +2348,8 @@ class merge:
                     try:
                         response.raise_for_status()
                         content_length = response.headers.get('Content-Length')
-                        if content_length and content_length.isdigit() and int(content_length) > max_download_bytes:
+                        if (isinstance(content_length, str) and content_length.isdigit()
+                                and int(content_length) > max_download_bytes):
                             raise ValueError(
                                 f"Response size ({content_length} bytes) exceeds limit ({max_download_bytes} bytes)."
                             )
