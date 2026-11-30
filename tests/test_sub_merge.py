@@ -1133,6 +1133,18 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertTrue(http.startswith("https://"))
         self.assertNotIn("skip-cert-verify=true", http)
 
+    def test_https_proxy_cannot_disable_tls_or_conflict_with_sni(self):
+        cases = [
+            ({"type": "https", "tls": False}, "https_tls_cannot_be_disabled"),
+            ({"type": "http", "tls": False, "sni": "sni.example.com"},
+             "http_conflicting_tls_sni"),
+        ]
+        for extra, expected in cases:
+            proxy = {"server": "proxy.example.com", "port": 443, **extra}
+            with self.subTest(extra=extra):
+                self.assertIsNone(self.merger.clash_to_share_link(proxy))
+                self.assertEqual(self.merger._last_conversion_failure_reason, expected)
+
     def test_http_tls_uses_https_uri_scheme(self):
         link = self.merger.clash_to_share_link({
             "type": "http", "server": "proxy.example.com", "port": 443, "tls": True
