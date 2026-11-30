@@ -984,7 +984,8 @@ class merge:
                 reason = 'missing_protocol'
             elif protocol in ('direct', 'reject', 'reject-drop', 'compatible', 'pass', 'dns'):
                 reason = 'builtin_non_portable_type'
-            elif protocol in ('ssh', 'masque', 'sudoku', 'trusttunnel', 'juicity', 'shadow-tls', 'shadowtls'):
+            elif protocol in ('ssh', 'masque', 'sudoku', 'trusttunnel', 'trust-tunnel',
+                               'juicity', 'shadow-tls', 'shadowtls'):
                 reason = f'{protocol}_share_link_not_portable'
             elif not self._valid_server(server):
                 reason = 'missing_server'
