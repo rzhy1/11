@@ -163,7 +163,8 @@ class update:
                 allow_redirects=False,
             )
             try:
-                if 300 <= resp.status_code < 400 and resp.headers.get('Location'):
+                status_code = resp.status_code if isinstance(resp.status_code, int) else 200
+                if 300 <= status_code < 400 and resp.headers.get('Location'):
                     current_url = urljoin(current_url, resp.headers['Location'])
                     continue
 
