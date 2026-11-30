@@ -683,8 +683,30 @@ class merge:
             return isinstance(value, dict)
 
         if network == 'tcp':
-            # Plain TCP is representable; do not report it as an inherent conversion failure.
-            return None
+            options = proxy.get('tcp-opts') or {}
+            if not mapping(options):
+                return 'vless_invalid_tcp_options'
+            header = options.get('header') or {}
+            if not mapping(header):
+                return 'vless_invalid_tcp_header'
+            header_type = str(header.get('type') or 'none').lower()
+            if header_type not in ('none', 'http'):
+                return 'vless_unsupported_tcp_header'
+            if header_type == 'http':
+                request = header.get('request') or {}
+                if not mapping(request) or not mapping(request.get('headers') or {}):
+                    return 'vless_invalid_tcp_http_header'
+                headers = request.get('headers') or {}
+                if any(str(key).lower() != 'host' for key in headers):
+                    return 'vless_unrepresentable_tcp_http_headers'
+                hosts = headers.get('Host') or headers.get('host') or []
+                paths = request.get('path') or ['/']
+                if isinstance(hosts, str): hosts = [hosts]
+                if isinstance(paths, str): paths = [paths]
+                if not isinstance(hosts, (list, tuple)) or not isinstance(paths, (list, tuple)) or len(hosts) > 1 or len(paths) > 1:
+                    return 'vless_multiple_tcp_http_hosts_or_paths'
+                if any(not isinstance(value, str) for value in list(hosts) + list(paths)):
+                    return 'vless_invalid_tcp_http_hosts_or_paths'
         if network == 'ws':
             options = proxy.get('ws-opts') or {}
             if not mapping(options) or not mapping(options.get('headers') or {}):
@@ -1314,7 +1336,35 @@ class merge:
             "net": 'tcp' if network == 'http' else network,
             "type": "none", "host": "", "path": "", "tls": "", "sni": ""
         }
-        if network == 'ws':
+        if network == 'tcp':
+            tcp_opts = proxy.get('tcp-opts') or {}
+            if not isinstance(tcp_opts, dict):
+                return None
+            header = tcp_opts.get('header') or {}
+            if not isinstance(header, dict):
+                return None
+            header_type = str(header.get('type') or 'none').lower()
+            if header_type not in ('none', 'http'):
+                return None
+            if header_type == 'http':
+                request = header.get('request') or {}
+                if not isinstance(request, dict):
+                    return None
+                headers = request.get('headers') or {}
+                if not isinstance(headers, dict) or any(str(key).lower() != 'host' for key in headers):
+                    return None
+                hosts = headers.get('Host') or headers.get('host') or []
+                paths = request.get('path') or ['/']
+                if isinstance(hosts, str): hosts = [hosts]
+                if isinstance(paths, str): paths = [paths]
+                if not isinstance(hosts, (list, tuple)) or not isinstance(paths, (list, tuple)) or len(hosts) > 1 or len(paths) > 1:
+                    return None
+                if any(not isinstance(value, str) for value in list(hosts) + list(paths)):
+                    return None
+                params['headerType'] = 'http'
+                if hosts: params['host'] = hosts[0]
+                if paths: params['path'] = paths[0]
+        elif network == 'ws':
             ws_opts = proxy.get('ws-opts') or {}
             if not isinstance(ws_opts, dict):
                 return None
