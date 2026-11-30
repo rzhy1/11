@@ -1879,6 +1879,42 @@ class VlessPacketEncodingAndDiagnosticsTests(unittest.TestCase):
 
 
 class FinalCollectionNormalizationTests(unittest.TestCase):
+    def test_raw_unsupported_protocol_links_are_preserved_without_conversion(self):
+        raw_links = [
+            "masque://user:pass@masque.example.com:443?mode=connect-udp#Masque",
+            "juicity://11111111-1111-1111-1111-111111111111:secret@juicity.example.com:443?congestion_control=bbr#Juicity",
+            "sudoku://token@sudoku.example.com:443#Sudoku",
+            "ssh://user:password@ssh.example.com:22#SSH",
+            "snell://secret@snell.example.com:443?version=3#Snell",
+        ]
+        plain_text = "\n".join(raw_links + [raw_links[0]])
+        response = Mock()
+        response.content = plain_text.encode("utf-8")
+        response.raise_for_status = Mock()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            merger = merge.__new__(merge)
+            merger.list_dir = os.path.join(temp_dir, "list")
+            merger.merge_dir = temp_dir
+            merger.url_list = [{
+                "id": 1, "remarks": "raw-protocol-preservation",
+                "url": "https://example.invalid/raw-links.txt"
+            }]
+            session = Mock()
+            session.get.return_value = response
+            with patch.object(sub_merge.requests, "Session", return_value=session):
+                self.assertTrue(merger.sub_merge())
+            output_path = os.path.join(temp_dir, "sub_merge_base64.txt")
+            with open(output_path, "r", encoding="utf-8") as output_file:
+                merged_text = sub_merge.base64_decode(output_file.read())
+
+        for link in raw_links:
+            with self.subTest(link=link):
+                self.assertIn(link, merged_text)
+        self.assertEqual(merged_text.count(raw_links[0]), 1)
+        self.assertEqual(len([line for line in merged_text.splitlines() if line.strip()]), len(raw_links))
+
+
     def test_yaml_conversion_output_is_normalized_before_deduplication(self):
         yaml_text = """proxies:
   - name: Finland 033
