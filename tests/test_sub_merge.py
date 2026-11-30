@@ -625,6 +625,24 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertEqual(query["x_padding_bytes"], ["100-1000"])
         self.assertEqual(json.loads(query["extra"][0]), extra)
 
+    def test_vless_tcp_http_header_is_preserved_and_other_header_types_rejected(self):
+        proxy = {"type": "vless", "name": "VLESS TCP HTTP", "server": "vless.example.com", "port": 443,
+                 "uuid": "11111111-1111-1111-1111-111111111111", "network": "tcp",
+                 "tcp-opts": {"header": {"type": "http", "request": {"headers": {"Host": ["cdn.example.com"]}, "path": ["/a", "/b"]}}}}
+        # Multiple paths are intentionally rejected rather than silently discarded.
+        self.assertIsNone(self.merger.clash_to_share_link(proxy))
+        proxy["tcp-opts"]["header"]["request"]["path"] = ["/a"]
+        link = self.merger.clash_to_share_link(proxy)
+        self.assertIsNotNone(link)
+        from urllib.parse import parse_qs, urlsplit
+        query = parse_qs(urlsplit(link).query)
+        self.assertEqual(query["headerType"], ["http"])
+        self.assertEqual(query["host"], ["cdn.example.com"])
+        self.assertEqual(query["path"], ["/a"])
+        unsupported = {**proxy, "tcp-opts": {"header": {"type": "srtp"}}}
+        self.assertIsNone(self.merger.clash_to_share_link(unsupported))
+        self.assertEqual(self.merger._last_conversion_failure_reason, "vless_unsupported_tcp_header")
+
     def test_vless_rejects_invalid_reality_and_xhttp_extra(self):
         base = {"type": "vless", "server": "vless.example.com", "port": 443,
                 "uuid": "11111111-1111-1111-1111-111111111111", "tls": True}
