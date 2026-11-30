@@ -692,6 +692,8 @@ class merge:
             header_type = str(header.get('type') or 'none').lower()
             if header_type not in ('none', 'http'):
                 return 'vless_unsupported_tcp_header'
+            if header_type == 'none':
+                return None
             if header_type == 'http':
                 request = header.get('request') or {}
                 if not mapping(request) or not mapping(request.get('headers') or {}):
