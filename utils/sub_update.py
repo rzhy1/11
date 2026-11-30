@@ -327,8 +327,6 @@ class update:
                     profile['_provider_refresh'] = metadata
                     changed = True
                 print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
-            except Exception as e:
-                print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
 
         if changed:
             self._save_list()
