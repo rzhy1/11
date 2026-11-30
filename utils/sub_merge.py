@@ -1903,9 +1903,11 @@ class merge:
     def _clash_to_ss(self, proxy, remarks_encoded):
         server, port = proxy.get('server'), proxy.get('port')
         password, cipher = proxy.get('password'), proxy.get('cipher')
-        if not self._valid_server(server) or not port or password in (None, '') or not cipher:
+        if (not self._valid_server(server) or not self._valid_port(port)
+                or not isinstance(password, str) or not password
+                or not isinstance(cipher, str) or not cipher):
             return None
-        cipher = str(cipher).strip()
+        cipher = cipher.strip()
         if not re.fullmatch(r'[A-Za-z0-9._-]{2,64}', cipher):
             return None
         creds = f"{cipher}:{password}"
@@ -1915,16 +1917,24 @@ class merge:
         if plugin_opts and not plugin:
             return None
         if plugin:
-            if not isinstance(plugin_opts, dict):
+            if (not isinstance(plugin, str) or
+                    not re.fullmatch(r'[A-Za-z0-9._-]{1,64}', plugin) or
+                    not isinstance(plugin_opts, dict)):
                 return None
             opts = []
             for key, value in plugin_opts.items():
+                if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,64}', key):
+                    return None
                 if isinstance(value, bool):
                     if value:
-                        opts.append(str(key))
-                elif value not in (None, ''):
+                        opts.append(key)
+                elif value in (None, ''):
+                    continue
+                elif isinstance(value, (str, int)):
                     opts.append(f'{key}={value}')
-            params['plugin'] = str(plugin) + (';' + ';'.join(opts) if opts else '')
+                else:
+                    return None
+            params['plugin'] = plugin + (';' + ';'.join(opts) if opts else '')
         query = urllib.parse.urlencode(params)
         query_part = ('?' + query) if query else ''
         ss_userinfo = base64.urlsafe_b64encode(creds.encode('utf-8')).decode('ascii').rstrip('=')
