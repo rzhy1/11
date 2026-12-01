@@ -187,7 +187,10 @@ class update:
                 except TypeError:
                     chunks = []
                 if not chunks and isinstance(getattr(resp, 'content', None), bytes):
-                    chunks = [resp.content]
+                    fallback_content = resp.content
+                    if len(fallback_content) > max_bytes:
+                        raise ValueError(f"Downloaded content exceeds {max_bytes} bytes limit.")
+                    chunks = [fallback_content]
                 return resp.status_code, current_url, b''.join(chunks)
             finally:
                 response_close = getattr(resp, 'close', None)
