@@ -77,6 +77,24 @@ class ClashProviderDiscoveryTests(unittest.TestCase):
         self.assertEqual(providers[1]["additional_prefix"], "N-")
         self.assertEqual(get.call_count, 3)
 
+    def test_safe_get_bytes_fallback_enforces_size_limit(self):
+        response = Mock()
+        response.status_code = 200
+        response.headers = {}
+        response.raise_for_status = Mock()
+        response.iter_content.side_effect = TypeError("stream adapter unsupported")
+        response.content = b"x" * 11
+        response.close = Mock()
+        session = Mock()
+        session.get.return_value = response
+        self.updater._session = session
+
+        with self.assertRaisesRegex(ValueError, "exceeds 10 bytes"):
+            self.updater._safe_get_bytes(
+                "https://example.com/sub.txt", max_bytes=10
+            )
+        response.close.assert_called_once()
+
     def test_max_depth_stops_nested_provider_discovery(self):
         profile_url = "https://example.com/profile.yaml"
         root_provider_url = "https://example.com/providers/root.yaml"
