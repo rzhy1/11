@@ -115,6 +115,22 @@ class ClashProviderDiscoveryTests(unittest.TestCase):
         self.assertEqual(providers[0]["depth"], 0)
         self.assertEqual(get.call_count, 1)
 
+    def test_url_updated_rejects_empty_response(self):
+        self.updater._safe_get_bytes = Mock(return_value=(200, 'https://example.com/a', b''))
+        self.assertFalse(self.updater.url_updated('https://example.com/a'))
+
+    def test_url_updated_rejects_html_page(self):
+        self.updater._safe_get_bytes = Mock(return_value=(200, 'https://example.com/a', b'<!doctype html><html></html>'))
+        self.assertFalse(self.updater.url_updated('https://example.com/a'))
+
+    def test_url_updated_accepts_subscription_text(self):
+        self.updater._safe_get_bytes = Mock(return_value=(200, 'https://example.com/a', b'vless://uuid@example.com:443'))
+        self.assertTrue(self.updater.url_updated('https://example.com/a'))
+
+    def test_url_updated_catches_safe_fetch_failure(self):
+        self.updater._safe_get_bytes = Mock(side_effect=ValueError('unsafe URL'))
+        self.assertFalse(self.updater.url_updated('https://example.com/a'))
+
 
 if __name__ == "__main__":
     unittest.main()
