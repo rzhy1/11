@@ -8,6 +8,13 @@ on:
   schedule:
     - cron: '0 12,23 * * *'
 
+concurrency:
+  group: subscription-generation-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
 jobs:
   main:
     if: github.ref == 'refs/heads/master'
@@ -38,6 +45,10 @@ jobs:
         git add ./sub
         git add ./update
         git add README.md
+        if git diff --cached --quiet; then
+          echo "No generated changes; skipping commit."
+          exit 0
+        fi
         git commit -m "$(date '+%Y-%m-%d %H:%M:%S')"
     - name: Push
       uses:  ad-m/github-push-action@master
