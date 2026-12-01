@@ -5,6 +5,9 @@ on:
   schedule:
     - cron: '0 0 * * 0'
 
+permissions:
+  actions: write
+
 jobs:
   del_runs:
     name: Delete old runs

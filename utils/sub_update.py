@@ -187,7 +187,10 @@ class update:
                 except TypeError:
                     chunks = []
                 if not chunks and isinstance(getattr(resp, 'content', None), bytes):
-                    chunks = [resp.content]
+                    fallback_content = resp.content
+                    if len(fallback_content) > max_bytes:
+                        raise ValueError(f"Downloaded content exceeds {max_bytes} bytes limit.")
+                    chunks = [fallback_content]
                 return resp.status_code, current_url, b''.join(chunks)
             finally:
                 response_close = getattr(resp, 'close', None)
@@ -197,19 +200,21 @@ class update:
         raise ValueError(f"Too many redirects fetching: {url}")
 
     def url_updated(self, url):
-        """流式检查远程链接是否可用（只检查响应头与状态码，不下载整份正文）。"""
+        """有限下载验证候选订阅链接，拒绝空响应及明显的 HTML 页面。"""
         if not isinstance(url, str) or not url.strip():
             return False
-        session = self._get_session()
         try:
-            with session.get(url, headers=self.DEFAULT_HEADERS, timeout=(5, 10), stream=True) as resp:
-                if resp.status_code != 200:
-                    return False
-                content_length = resp.headers.get('Content-Length')
-                if content_length and content_length.isdigit() and int(content_length) == 0:
-                    return False
-                return True
-        except requests.RequestException:
+            status_code, _, content = self._safe_get_bytes(
+                url, headers=self.DEFAULT_HEADERS, timeout=(5, 10),
+                max_bytes=1024 * 1024, check_ssrf=True,
+            )
+            if status_code != 200 or not content:
+                return False
+            sample = content[:4096].decode('utf-8-sig', errors='replace').lstrip().lower()
+            if sample.startswith(('<!doctype html', '<html', '<head', '<body')) or '<html' in sample[:1024]:
+                return False
+            return True
+        except (requests.RequestException, ValueError, UnicodeError):
             return False
 
     def update_main(self):

@@ -2606,6 +2606,10 @@ class merge:
                         if not raw_bytes:
                             fallback_content = getattr(response, 'content', b'')
                             if isinstance(fallback_content, bytes):
+                                if len(fallback_content) > max_download_bytes:
+                                    raise ValueError(
+                                        f"Downloaded content exceeds {max_download_bytes} bytes limit."
+                                    )
                                 raw_bytes = fallback_content
                     finally:
                         response_close = getattr(response, 'close', None)

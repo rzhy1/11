@@ -82,7 +82,7 @@ def parse_format_config(config_section):
     return parsed
 
 
-def download_country_mmdb(save_path, timeout=15, chunk_size=65536):
+def download_country_mmdb(save_path, timeout=15, chunk_size=65536, max_bytes=64 * 1024 * 1024):
     """带超时与原子替换的 Country.mmdb 下载，防止中断损坏已有文件"""
     url = 'https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb'
     temp_path = save_path + '.tmp'
@@ -90,13 +90,20 @@ def download_country_mmdb(save_path, timeout=15, chunk_size=65536):
         print('Downloading Country.mmdb...')
         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content_length = resp.headers.get('Content-Length') if getattr(resp, 'headers', None) else None
+            if content_length and content_length.isdigit() and int(content_length) > max_bytes:
+                raise RuntimeError(f'Country.mmdb exceeds size limit ({max_bytes} bytes).')
             if getattr(resp, 'status', 200) != 200:
                 raise RuntimeError(f"Unexpected HTTP status: {resp.status}")
+            total_bytes = 0
             with open(temp_path, 'wb') as out_file:
                 while True:
                     chunk = resp.read(chunk_size)
                     if not chunk:
                         break
+                    total_bytes += len(chunk)
+                    if total_bytes > max_bytes:
+                        raise RuntimeError(f'Country.mmdb exceeds size limit ({max_bytes} bytes).')
                     out_file.write(chunk)
                 out_file.flush()
                 os.fsync(out_file.fileno())
