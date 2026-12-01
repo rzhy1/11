@@ -82,7 +82,7 @@ def parse_format_config(config_section):
     return parsed
 
 
-def download_country_mmdb(save_path, timeout=15, chunk_size=65536, max_bytes=20 * 1024 * 1024):
+def download_country_mmdb(save_path, timeout=15, chunk_size=65536, max_bytes=64 * 1024 * 1024):
     """带超时与原子替换的 Country.mmdb 下载，防止中断损坏已有文件"""
     url = 'https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb'
     temp_path = save_path + '.tmp'
