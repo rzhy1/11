@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 7
+Total failures: 10
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -90,7 +90,65 @@ username: '[REDACTED]'
 udp: true
 
 ========================================================================
-[6] Protocol: socks5
+[6] Protocol: vmess
+Reason: vmess_unsupported_network
+TLS diagnostic: disabled:no-options
+Source ID: 48
+Source remarks: ⭐github.com
+Node name: IR 🇮🇷 | @Raydikalx | 84BC9B
+Original YAML proxy (sensitive values redacted; network preserved):
+alterId: 0
+cipher: auto
+name: IR 🇮🇷 | @Raydikalx | 84BC9B
+network: xhttp
+port: 27361
+server: '[REDACTED]'
+servername: '[REDACTED]'
+tls: false
+type: vmess
+uuid: '[REDACTED]'
+
+========================================================================
+[7] Protocol: vmess
+Reason: vmess_unsupported_network
+TLS diagnostic: enabled:servername
+Source ID: 48
+Source remarks: ⭐github.com
+Node name: US8
+Original YAML proxy (sensitive values redacted; network preserved):
+alterId: 0
+cipher: auto
+name: US8
+network: xhttp
+port: 443
+server: '[REDACTED]'
+servername: '[REDACTED]'
+tls: true
+type: vmess
+uuid: '[REDACTED]'
+
+========================================================================
+[8] Protocol: vmess
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:skip-cert-verify
+Source ID: 48
+Source remarks: ⭐github.com
+Node name: 🏁RELAY-[REDACTED_IP]-1639
+Original YAML proxy (sensitive values redacted; network preserved):
+alterId: 0
+cipher: auto
+name: 🏁RELAY-104.17.148.22-1639
+network: grpc
+port: 2053
+server: '[REDACTED]'
+servername: '[REDACTED]'
+skip-cert-verify: true
+tls: true
+type: vmess
+uuid: '[REDACTED]'
+
+========================================================================
+[9] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
 Source ID: 49
@@ -106,7 +164,7 @@ type: socks5
 username: '[REDACTED]'
 
 ========================================================================
-[7] Protocol: socks5
+[10] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 49
