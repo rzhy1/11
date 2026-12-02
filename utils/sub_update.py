@@ -269,7 +269,7 @@ class update:
         self.update_clash_profiles()
 
     def update_clash_profiles(self):
-        """解析启用的 Clash Profile，递归收集远程 Provider 地址及元数据。"""
+        """以远程 Profile 为 Provider 清单的唯一事实来源，刷新本地缓存。"""
         profiles = [
             item for item in self.raw_list
             if isinstance(item, dict)
@@ -282,17 +282,44 @@ class update:
 
         changed = False
         for profile in profiles:
+            # ID 49 必须严格跟随上游 Profile：本地 providers 只是运行间缓存，
+            # 不能在上游读取失败或 Provider 列表变空时继续作为回退数据源。
+            # dynamic_providers 也允许其他 Profile 显式启用相同语义。
+            authoritative = (
+                str(profile.get('id')) == '49'
+                or profile.get('dynamic_providers') is True
+            )
+            profile_id = profile.get('id')
             try:
                 providers = self._collect_clash_providers(profile['url'])
-                if providers:
-                    if profile.get('providers') != providers:
-                        profile['providers'] = providers
-                        changed = True
-                    print(f"Clash Profile [{profile.get('id')}] discovered {len(providers)} remote providers.")
-                else:
-                    print(f"Clash Profile [{profile.get('id')}] has no providers; keeping cached provider list.")
+                if profile.get('providers') != providers:
+                    profile['providers'] = providers
+                    changed = True
+                print(
+                    f"Clash Profile [{profile_id}] synchronized "
+                    f"{len(providers)} remote providers."
+                )
+                if not providers:
+                    print(
+                        f"Clash Profile [{profile_id}] currently exposes no HTTP "
+                        "providers; its provider cache has been cleared."
+                    )
             except Exception as e:
-                print(f"Clash Profile [{profile.get('id')}] refresh failed; keeping cached provider list: {e}")
+                if authoritative:
+                    # Fail closed for ID 49: stale cached URLs may point to removed
+                    # or dead upstreams, so never merge them after a failed refresh.
+                    if profile.get('providers') != []:
+                        profile['providers'] = []
+                        changed = True
+                    print(
+                        f"Clash Profile [{profile_id}] refresh failed; "
+                        f"cleared stale provider cache: {e}"
+                    )
+                else:
+                    print(
+                        f"Clash Profile [{profile_id}] refresh failed; "
+                        f"keeping cached provider list: {e}"
+                    )
 
         if changed:
             self._save_list()
