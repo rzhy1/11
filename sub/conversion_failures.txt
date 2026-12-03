@@ -92,19 +92,19 @@ udp: true
 ========================================================================
 [6] Protocol: vmess
 Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
+TLS diagnostic: enabled:servername
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | 84BC9B
+Node name: DE 🇩🇪 | @Raydikalx | 07BDFA
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IR 🇮🇷 | @Raydikalx | 84BC9B
+name: DE 🇩🇪 | @Raydikalx | 07BDFA
 network: xhttp
-port: 27361
+port: 442
 server: '[REDACTED]'
 servername: '[REDACTED]'
-tls: false
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
