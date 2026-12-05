@@ -1286,6 +1286,9 @@
     "enabled": true,
     "allowed_domains": [
       "clashnode.github.io"
+    ],
+    "allowed_index_domains": [
+      "raw.githubusercontent.com"
     ]
   },
   {
@@ -1298,6 +1301,9 @@
     "enabled": true,
     "allowed_domains": [
       "clash-meta.github.io"
+    ],
+    "allowed_index_domains": [
+      "raw.githubusercontent.com"
     ]
   }
 ]
