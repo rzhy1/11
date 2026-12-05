@@ -15,7 +15,7 @@ class JsonApiSubscriptionTests(unittest.TestCase):
     def test_extracts_plaintext_nodes_and_checks_declared_count(self):
         payload = {
             "success": True,
-            "nodes": "vless://uuid@example.com:443?type=ws&security=tls#A\\nvless://uuid@example.net:443?type=ws&security=tls#B",
+            "nodes": "vless://uuid@example.com:443?type=ws&security=tls#A" + chr(10) + "vless://uuid@example.net:443?type=ws&security=tls#B",
             "nodesCount": 2,
         }
         extracted = merge._extract_api_response_content(
