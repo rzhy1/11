@@ -10,18 +10,18 @@
   },
   {
     "id": 1,
-    "remarks": "二爷",
-    "site": "https://jiang.netlify.app/",
-    "url": "https://jiang.netlify.app/",
+    "remarks": "⭐github.com",
+    "site": "https://github.com/looomix/Node-Configs",
+    "url": "https://raw.githubusercontent.com/looomix/Node-Configs/refs/heads/main/configs/protocols/AllProtocols.b64.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 2,
     "remarks": "⭐github.com",
     "site": "https://github.com/xiyaowong/freeFQ",
-    "url": "https://raw.githubusercontent.com/xiyaowong/freeFQ/main/v2ray",
+    "url": "hhttps://github.com/jinjin2030/mibei77/raw/refs/heads/main/mibei-v2raytxt",
     "update_method": "auto",
     "type": "subscription",
     "enabled": false
@@ -29,11 +29,11 @@
   {
     "id": 3,
     "remarks": "⭐github.com",
-    "site": "https://github.com/freefq/free",
+    "site": "https://github.com/jinjin2030/mibei77",
     "url": "https://raw.githubusercontent.com/freefq/free/master/v2",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 4,
@@ -46,21 +46,21 @@
   },
   {
     "id": 5,
-    "remarks": "⭐github.com",
-    "site": "https://github.com/Leon406/SubCrawler",
-    "url": "https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/vless",
+    "remarks": "https://yxlan-yu.github.io/yoyapai-node-fetcher/",
+    "site": "https://yxlan-yu.github.io/yoyapai-node-fetcher/",
+    "url": "https://yxlan-yu.github.io/yoyapai-node-fetcher/v2ray-nodes.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 6,
     "remarks": "⭐github.com",
-    "site": "https://github.com/xiaomike2024/changfeng_subscribe",
-    "url": "https://raw.githubusercontent.com/xiaomike2024/changfeng_subscribe/main/mySubscribes/mySubscribeLinks.txt",
+    "site": "https://github.com/xiaocongyu66/proxypool",
+    "url": "https://github.com/xiaocongyu66/proxypool/releases/download/latest-nodes/v2ray.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 7,
@@ -78,7 +78,7 @@
     "url": "https://raw.githubusercontent.com/free18/v2ray/refs/heads/main/v.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 9,
@@ -361,12 +361,12 @@
   },
   {
     "id": 40,
-    "remarks": "clashgithub",
-    "site": "https://clashgithub.com",
-    "url": "https://clashgithub.com/wp-content/uploads/rss/20250217.txt",
-    "update_method": "change_date",
+    "remarks": "⭐github.com",
+    "site": "https://github.com/735754647/Free-Nodes",
+    "url": "https://735754647.github.io/Free-Nodes/v2ray-raw.txt",
+    "update_method": "auto",
     "type": "subscription",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": 41,
