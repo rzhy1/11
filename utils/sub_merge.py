@@ -138,12 +138,13 @@ class merge:
             raise ValueError("Subscription index configuration must be an object.")
         index_url = item.get('url')
         allowed_domains = item.get('allowed_domains') or []
+        allowed_index_domains = item.get('allowed_index_domains') or allowed_domains
         if not isinstance(index_url, str) or not index_url.startswith('https://'):
             raise ValueError("Subscription index URL must use HTTPS.")
         parsed_index = urllib.parse.urlsplit(index_url)
         if not parsed_index.hostname or not any(
             parsed_index.hostname == domain or parsed_index.hostname.endswith('.' + domain)
-            for domain in allowed_domains if isinstance(domain, str) and domain
+            for domain in allowed_index_domains if isinstance(domain, str) and domain
         ):
             raise ValueError("Subscription index host is not allowlisted.")
 
