@@ -14,6 +14,7 @@ class SubscriptionIndexExpansionTests(unittest.TestCase):
             "remarks": "test index",
             "url": "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clashnode.json",
             "allowed_domains": ["clashnode.github.io"],
+            "allowed_index_domains": ["raw.githubusercontent.com"],
         }
         item.update(overrides)
         return item
