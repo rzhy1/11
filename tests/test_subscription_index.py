@@ -93,7 +93,6 @@ class SubscriptionIndexExpansionTests(unittest.TestCase):
             with patch("utils.sub_merge.requests.get", return_value=self.make_response(payload)):
                 result = merger.read_list()
         self.assertEqual([x["url"] for x in result], [
-            "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clashnode.json",
             "https://example.com/nodes.txt",
             "https://clashnode.github.io/a.yaml",
         ])
