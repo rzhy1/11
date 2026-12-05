@@ -116,6 +116,56 @@ class merge:
         return expanded_list
 
     @staticmethod
+    def _extract_api_response_content(raw_content, response_config):
+        """从 JSON API 响应中提取节点明文，并校验成功标志与节点数量。"""
+        if not isinstance(response_config, dict) or not response_config:
+            return raw_content
+
+        payload = json.loads(raw_content)
+        if not isinstance(payload, dict):
+            raise ValueError("JSON subscription API response must be an object.")
+
+        def get_path(data, path):
+            value = data
+            for key in str(path or "").split("."):
+                if not key:
+                    continue
+                if not isinstance(value, dict) or key not in value:
+                    raise ValueError(f"JSON response field not found: {path}")
+                value = value[key]
+            return value
+
+        success_field = response_config.get("success_field")
+        if success_field and get_path(payload, success_field) is not True:
+            raise ValueError(f"JSON subscription API reported failure: {success_field}")
+
+        nodes = get_path(payload, response_config.get("nodes_path") or "nodes")
+        if not isinstance(nodes, str):
+            raise ValueError("JSON subscription API nodes field must be a string.")
+
+        node_lines = [line.strip() for line in nodes.splitlines() if line.strip()]
+        min_nodes = response_config.get("min_nodes", 1)
+        if isinstance(min_nodes, bool) or not isinstance(min_nodes, int) or min_nodes < 1:
+            raise ValueError("JSON subscription API min_nodes must be a positive integer.")
+        if len(node_lines) < min_nodes:
+            raise ValueError(
+                f"JSON subscription API returned too few nodes: {len(node_lines)} < {min_nodes}."
+            )
+
+        count_field = response_config.get("count_path")
+        if count_field:
+            expected_count = get_path(payload, count_field)
+            if isinstance(expected_count, bool) or not isinstance(expected_count, int):
+                raise ValueError(f"JSON subscription API count field is not an integer: {count_field}")
+            if expected_count != len(node_lines):
+                raise ValueError(
+                    f"JSON subscription API node count mismatch: declared {expected_count}, "
+                    f"received {len(node_lines)}."
+                )
+
+        return "\n".join(node_lines)
+
+    @staticmethod
     def _normalize_mislabeled_vless_share_link(link):
         """Correct only strongly identifiable VLESS URIs incorrectly tagged as ss://."""
         try:
@@ -2577,7 +2627,26 @@ class merge:
                     provider_meta = item.get('_provider') or {}
                     request_headers.update(self._provider_headers(provider_meta))
 
-                    response = session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True)
+                    request_config = item.get('request') or {}
+                    if not isinstance(request_config, dict):
+                        raise ValueError("Subscription request configuration must be an object.")
+                    request_method = str(request_config.get('method') or 'GET').strip().upper()
+                    configured_headers = request_config.get('headers') or {}
+                    if not isinstance(configured_headers, dict):
+                        raise ValueError("Subscription request headers must be an object.")
+                    request_headers.update(configured_headers)
+                    if request_method == 'POST':
+                        response = session.post(
+                            item_url,
+                            headers=request_headers,
+                            json=request_config.get('json', {}),
+                            timeout=(5, 25),
+                            stream=True,
+                        )
+                    elif request_method == 'GET':
+                        response = session.get(item_url, headers=request_headers, timeout=(5, 25), stream=True)
+                    else:
+                        raise ValueError(f"Unsupported subscription request method: {request_method}")
                     try:
                         response.raise_for_status()
                         content_length = response.headers.get('Content-Length')
@@ -2619,6 +2688,11 @@ class merge:
                     raw_content = raw_bytes.decode('utf-8-sig', errors='replace').strip()
                     if not raw_content:
                         raise ValueError("Downloaded content is empty.")
+
+                    response_config = item.get('response') or {}
+                    if response_config:
+                        raw_content = self._extract_api_response_content(raw_content, response_config)
+                        print(f"  -> Extracted {len(raw_content.splitlines())} nodes from JSON API response.")
 
                     lowered_raw = raw_content.lstrip().lower()
                     if lowered_raw.startswith(('<!doctype html', '<html')) and 'proxies:' not in lowered_raw:
