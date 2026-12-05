@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 8
+Total failures: 9
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -59,6 +59,24 @@ sni: '[REDACTED]'
 [4] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 🇹🇭TH_1|299KB/s|K001-260618 [c6bc9706b37b]
+Original YAML proxy (sensitive values redacted; network preserved):
+name: 🇹🇭TH_1|299KB/s|K001-260618 [c6bc9706b37b]
+password: '[REDACTED]'
+port: 62000
+server: '[REDACTED]'
+skip-cert-verify: true
+sub_tag: K001-260618
+type: socks5
+username: '[REDACTED]'
+udp: true
+
+========================================================================
+[5] Protocol: socks5
+Reason: unsupported_socks5_tls_option
+TLS diagnostic: missing:skip-cert-verify
 Source ID: 49
 Source remarks: MrErrorSan Clash Profile / PuddinCat
 Node name: sg|9317|puddincat07@Telegram
@@ -72,7 +90,7 @@ type: socks5
 username: '[REDACTED]'
 
 ========================================================================
-[5] Protocol: socks5
+[6] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 49
@@ -87,7 +105,7 @@ type: socks5
 udp: true
 
 ========================================================================
-[6] Protocol: socks5
+[7] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
 Source ID: 51
@@ -105,7 +123,7 @@ username: '[REDACTED]'
 udp: true
 
 ========================================================================
-[7] Protocol: socks5
+[8] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
 Source ID: 51
@@ -123,7 +141,7 @@ username: '[REDACTED]'
 udp: true
 
 ========================================================================
-[8] Protocol: socks5
+[9] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
 Source ID: 51
