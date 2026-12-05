@@ -94,6 +94,11 @@ class merge:
                 print(f"Subscription index [ID: {item.get('id')}] discovered {len(expanded)} supported online files.")
             except Exception as exc:
                 print(f"Warning: Subscription index [ID: {item.get('id')}] failed: {exc}")
+        # 索引只负责发现子订阅，不能把索引 JSON 自身再次作为节点源下载。
+        source_list = [
+            item for item in source_list
+            if item.get('type') != 'subscription_index_json'
+        ]
 
         # Clash Profile 只作为 Provider 来源索引，不作为普通节点订阅解析。
         expanded_list = []
