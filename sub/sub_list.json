@@ -1250,5 +1250,30 @@
         "depth": 0
       }
     ]
+  },
+  {
+    "id": 50,
+    "remarks": "hub.ccwork.nyc.mn 动态明文节点 API",
+    "site": "https://hub.ccwork.nyc.mn/share",
+    "url": "https://hub.ccwork.nyc.mn/api/get_share_data",
+    "update_method": "auto",
+    "type": "api_json",
+    "enabled": true,
+    "request": {
+      "method": "POST",
+      "json": {},
+      "headers": {
+        "Accept": "*/*",
+        "Content-Type": "application/json",
+        "Origin": "https://hub.ccwork.nyc.mn",
+        "Referer": "https://hub.ccwork.nyc.mn/share"
+      }
+    },
+    "response": {
+      "success_field": "success",
+      "nodes_path": "nodes",
+      "count_path": "nodesCount",
+      "min_nodes": 1
+    }
   }
 ]
