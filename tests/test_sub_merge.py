@@ -11,6 +11,44 @@ from sub_merge import merge, base64_encode
 import sub_merge
 
 
+class JsonApiSubscriptionTests(unittest.TestCase):
+    def test_extracts_plaintext_nodes_and_checks_declared_count(self):
+        payload = {
+            "success": True,
+            "nodes": "vless://uuid@example.com:443?type=ws&security=tls#A" + chr(10) + "vless://uuid@example.net:443?type=ws&security=tls#B",
+            "nodesCount": 2,
+        }
+        extracted = merge._extract_api_response_content(
+            json.dumps(payload),
+            {"success_field": "success", "nodes_path": "nodes", "count_path": "nodesCount"},
+        )
+        self.assertEqual(len(extracted.splitlines()), 2)
+        self.assertTrue(extracted.startswith("vless://"))
+
+    def test_rejects_api_failure_and_node_count_mismatch(self):
+        failed = {"success": False, "nodes": "vless://a@b:443", "nodesCount": 1}
+        with self.assertRaisesRegex(ValueError, "reported failure"):
+            merge._extract_api_response_content(
+                json.dumps(failed),
+                {"success_field": "success", "nodes_path": "nodes", "count_path": "nodesCount"},
+            )
+
+        mismatch = {"success": True, "nodes": "vless://a@b:443", "nodesCount": 2}
+        with self.assertRaisesRegex(ValueError, "count mismatch"):
+            merge._extract_api_response_content(
+                json.dumps(mismatch),
+                {"success_field": "success", "nodes_path": "nodes", "count_path": "nodesCount"},
+            )
+
+    def test_rejects_empty_api_nodes(self):
+        payload = {"success": True, "nodes": "", "nodesCount": 0}
+        with self.assertRaisesRegex(ValueError, "too few nodes"):
+            merge._extract_api_response_content(
+                json.dumps(payload),
+                {"success_field": "success", "nodes_path": "nodes", "count_path": "nodesCount"},
+            )
+
+
 class MergeFingerprintTests(unittest.TestCase):
     def setUp(self):
         self.merger = merge.__new__(merge)
