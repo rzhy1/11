@@ -84,6 +84,22 @@ class merge:
             if item.get('enabled'):
                 source_list.append(item)
 
+        # AutoScrapeFreeNodes JSON 仅作为动态索引，不作为节点正文。
+        for item in list(source_list):
+            if item.get('type') != 'subscription_index_json':
+                continue
+            try:
+                expanded = self._expand_subscription_index_json(item)
+                source_list.extend(expanded)
+                print(f"Subscription index [ID: {item.get('id')}] discovered {len(expanded)} supported online files.")
+            except Exception as exc:
+                print(f"Warning: Subscription index [ID: {item.get('id')}] failed: {exc}")
+        # 索引只负责发现子订阅，不能把索引 JSON 自身再次作为节点源下载。
+        source_list = [
+            item for item in source_list
+            if item.get('type') != 'subscription_index_json'
+        ]
+
         # Clash Profile 只作为 Provider 来源索引，不作为普通节点订阅解析。
         expanded_list = []
         for item in source_list:
@@ -114,6 +130,80 @@ class merge:
                 expanded_list.append(expanded_item)
 
         return expanded_list
+
+    @staticmethod
+    def _expand_subscription_index_json(item):
+        """Expand a bounded trusted index into ordinary Clash YAML / V2Ray TXT sources."""
+        if not isinstance(item, dict):
+            raise ValueError("Subscription index configuration must be an object.")
+        index_url = item.get('url')
+        allowed_domains = item.get('allowed_domains') or []
+        allowed_index_domains = item.get('allowed_index_domains') or allowed_domains
+        if not isinstance(index_url, str) or not index_url.startswith('https://'):
+            raise ValueError("Subscription index URL must use HTTPS.")
+        parsed_index = urllib.parse.urlsplit(index_url)
+        if not parsed_index.hostname or not any(
+            parsed_index.hostname == domain or parsed_index.hostname.endswith('.' + domain)
+            for domain in allowed_index_domains if isinstance(domain, str) and domain
+        ):
+            raise ValueError("Subscription index host is not allowlisted.")
+
+        response = requests.get(index_url, timeout=(5, 15), headers={
+            'User-Agent': 'nodesCatch2-subscription-index/1.0',
+            'Accept': 'application/json',
+        })
+        try:
+            response.raise_for_status()
+            raw = getattr(response, 'content', b'')
+            if not isinstance(raw, bytes):
+                raw = str(raw).encode('utf-8')
+            if not raw or len(raw) > 2 * 1024 * 1024:
+                raise ValueError("Subscription index is empty or exceeds 2 MiB.")
+            payload = json.loads(raw.decode('utf-8-sig', errors='strict'))
+        finally:
+            close = getattr(response, 'close', None)
+            if callable(close):
+                close()
+
+        if not isinstance(payload, dict) or not isinstance(payload.get('articles'), list):
+            raise ValueError("Subscription index must contain an articles array.")
+
+        expanded, seen_urls = [], set()
+        for article in payload['articles']:
+            if not isinstance(article, dict) or not isinstance(article.get('subscriptions'), list):
+                continue
+            for subscription in article['subscriptions']:
+                if len(expanded) >= 100:
+                    print("  -> Subscription index reached 100 supported URL limit.")
+                    return expanded
+                if not isinstance(subscription, dict) or subscription.get('online') is not True:
+                    continue
+                sub_type = str(subscription.get('type') or '').strip().lower()
+                sub_url = subscription.get('url')
+                if sub_type not in ('clash', 'v2ray') or not isinstance(sub_url, str):
+                    continue
+                parsed = urllib.parse.urlsplit(sub_url)
+                if parsed.scheme.lower() != 'https' or not parsed.hostname or parsed.username or parsed.password:
+                    continue
+                if not any(
+                    parsed.hostname == domain or parsed.hostname.endswith('.' + domain)
+                    for domain in allowed_domains if isinstance(domain, str) and domain
+                ):
+                    continue
+                normalized_url = urllib.parse.urlunsplit((
+                    'https', parsed.netloc.lower(), parsed.path, parsed.query, ''
+                ))
+                if normalized_url in seen_urls:
+                    continue
+                seen_urls.add(normalized_url)
+                expanded.append({
+                    'id': item.get('id'),
+                    'remarks': f"{item.get('remarks', 'Subscription index')} / {subscription.get('type', 'subscription')} / {article.get('title', '')}".strip(' /'),
+                    'url': normalized_url,
+                    'enabled': True,
+                    'type': 'subscription',
+                })
+        return expanded
 
     @staticmethod
     def _extract_api_response_content(raw_content, response_config):

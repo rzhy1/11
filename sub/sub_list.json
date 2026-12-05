@@ -1275,5 +1275,35 @@
       "count_path": "nodesCount",
       "min_nodes": 1
     }
+  },
+  {
+    "id": 51,
+    "remarks": "AutoScrapeFreeNodes Clash Node 动态索引",
+    "site": "https://github.com/Re0XIAOPA/AutoScrapeFreeNodes",
+    "url": "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clashnode.json",
+    "update_method": "auto",
+    "type": "subscription_index_json",
+    "enabled": true,
+    "allowed_domains": [
+      "clashnode.github.io"
+    ],
+    "allowed_index_domains": [
+      "raw.githubusercontent.com"
+    ]
+  },
+  {
+    "id": 52,
+    "remarks": "AutoScrapeFreeNodes Clash Meta 动态索引",
+    "site": "https://github.com/Re0XIAOPA/AutoScrapeFreeNodes",
+    "url": "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clash_meta.json",
+    "update_method": "auto",
+    "type": "subscription_index_json",
+    "enabled": true,
+    "allowed_domains": [
+      "clash-meta.github.io"
+    ],
+    "allowed_index_domains": [
+      "raw.githubusercontent.com"
+    ]
   }
 ]
