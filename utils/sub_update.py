@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
 import html
 import ipaddress
 import json
@@ -248,6 +248,8 @@ class update:
                     new_url = self.change_date(sub_id, current_url)
                 elif update_method == 'page_release':
                     new_url = self.find_link(sub_id, current_url)
+                elif update_method == 'today_query_date':
+                    new_url = self.today_query_date(current_url)
                 else:
                     print(f'ID{sub_id} has unknown update_method: {update_method}\n')
                     continue
@@ -414,6 +416,28 @@ class update:
 
         walk_config(profile_config, final_profile_url or profile_url, 0)
         return providers
+
+    @staticmethod
+    def today_query_date(current_url):
+        """Refresh a YYYY-M-D date query parameter without changing the page endpoint."""
+        parsed = urlsplit(current_url)
+        if (
+            parsed.scheme != 'https'
+            or parsed.hostname != 'clash-meta.github.io'
+            or parsed.path.rstrip('/') != '/newly-discovered-nodes/index.html'
+        ):
+            return current_url
+
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        today = datetime.today()
+        query['date'] = f'{today.year}-{today.month}-{today.day}'
+        return urlunsplit((
+            parsed.scheme,
+            parsed.netloc,
+            parsed.path,
+            urlencode(query),
+            '',
+        ))
 
     def change_date(self, sub_id, current_url):
         session = self._get_session()
