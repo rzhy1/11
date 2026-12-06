@@ -1280,7 +1280,7 @@
     "id": 51,
     "remarks": "Clash Meta 新发现节点（仅收集 V2Ray TXT）",
     "site": "https://clash-meta.github.io/newly-discovered-nodes/index.html",
-    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-6",
+    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-7",
     "update_method": "today_query_date",
     "type": "clash_meta_newly_discovered_txt",
     "enabled": true,
