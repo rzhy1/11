@@ -178,6 +178,10 @@ class merge:
         except ValueError as exc:
             raise ValueError("Invalid calendar date in discovery page URL.") from exc
 
+        allowed_domains = item.get('allowed_domains') or ['node.freeclashnode.com']
+        if 'node.freeclashnode.com' not in allowed_domains:
+            raise ValueError("TXT subscription host is not allowlisted.")
+
         response = requests.get(
             page_url,
             timeout=(5, 15),
@@ -212,10 +216,6 @@ class merge:
         year = page_date.strftime('%Y')
         month = page_date.strftime('%m')
         date_stamp = page_date.strftime('%Y%m%d')
-        allowed_domains = item.get('allowed_domains') or ['node.freeclashnode.com']
-        if 'node.freeclashnode.com' not in allowed_domains:
-            raise ValueError("TXT subscription host is not allowlisted.")
-
         expanded = []
         for index in range(5):
             sub_url = (
