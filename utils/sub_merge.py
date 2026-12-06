@@ -199,7 +199,7 @@ class merge:
                 raise ValueError("Clash Meta discovery page is empty or exceeds 2 MiB.")
             html_text = raw.decode('utf-8-sig', errors='strict')
             if not re.search(
-                r"<body\\b[^>]*data-page=[\"']newly_discovered_nodes[\"']",
+                r"<body\b[^>]*data-page=[\"']newly_discovered_nodes[\"']"
                 html_text,
                 re.IGNORECASE,
             ):
