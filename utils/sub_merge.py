@@ -5,6 +5,7 @@ import os
 import base64
 import re
 import urllib.parse
+from datetime import datetime
 import requests
 import yaml
 from requests.adapters import HTTPAdapter
@@ -84,20 +85,26 @@ class merge:
             if item.get('enabled'):
                 source_list.append(item)
 
-        # AutoScrapeFreeNodes JSON 仅作为动态索引，不作为节点正文。
+        # Clash Meta 新发现节点页通过 date 参数动态生成订阅地址。
         for item in list(source_list):
-            if item.get('type') != 'subscription_index_json':
+            if item.get('type') != 'clash_meta_newly_discovered_txt':
                 continue
             try:
-                expanded = self._expand_subscription_index_json(item)
+                expanded = self._expand_clash_meta_newly_discovered_txt(item)
                 source_list.extend(expanded)
-                print(f"Subscription index [ID: {item.get('id')}] discovered {len(expanded)} supported online files.")
+                print(
+                    f"Clash Meta newly-discovered page [ID: {item.get('id')}] "
+                    f"discovered {len(expanded)} TXT subscriptions."
+                )
             except Exception as exc:
-                print(f"Warning: Subscription index [ID: {item.get('id')}] failed: {exc}")
-        # 索引只负责发现子订阅，不能把索引 JSON 自身再次作为节点源下载。
+                print(
+                    f"Warning: Clash Meta newly-discovered page "
+                    f"[ID: {item.get('id')}] failed: {exc}"
+                )
+        # 页面只负责发现 TXT 子订阅，不作为节点正文下载。
         source_list = [
             item for item in source_list
-            if item.get('type') != 'subscription_index_json'
+            if item.get('type') != 'clash_meta_newly_discovered_txt'
         ]
 
         # Clash Profile 只作为 Provider 来源索引，不作为普通节点订阅解析。
@@ -132,77 +139,96 @@ class merge:
         return expanded_list
 
     @staticmethod
-    def _expand_subscription_index_json(item):
-        """Expand a bounded trusted index into ordinary Clash YAML / V2Ray TXT sources."""
-        if not isinstance(item, dict):
-            raise ValueError("Subscription index configuration must be an object.")
-        index_url = item.get('url')
-        allowed_domains = item.get('allowed_domains') or []
-        allowed_index_domains = item.get('allowed_index_domains') or allowed_domains
-        if not isinstance(index_url, str) or not index_url.startswith('https://'):
-            raise ValueError("Subscription index URL must use HTTPS.")
-        parsed_index = urllib.parse.urlsplit(index_url)
-        if not parsed_index.hostname or not any(
-            parsed_index.hostname == domain or parsed_index.hostname.endswith('.' + domain)
-            for domain in allowed_index_domains if isinstance(domain, str) and domain
-        ):
-            raise ValueError("Subscription index host is not allowlisted.")
+    def _expand_clash_meta_newly_discovered_txt(item):
+        """Read the Clash Meta discovery page and reproduce its five V2Ray TXT links.
 
-        response = requests.get(index_url, timeout=(5, 15), headers={
-            'User-Agent': 'nodesCatch2-subscription-index/1.0',
-            'Accept': 'application/json',
-        })
+        The page fills its subscription containers in G.js at runtime rather than
+        rendering anchor tags in the HTML. Its current script creates TXT URLs for
+        indexes 0..4; YAML and sing-box JSON are deliberately excluded here.
+        """
+        if not isinstance(item, dict):
+            raise ValueError("Clash Meta page configuration must be an object.")
+
+        page_url = item.get('url')
+        if not isinstance(page_url, str) or not page_url.startswith('https://'):
+            raise ValueError("Clash Meta discovery page URL must use HTTPS.")
+
+        parsed_page = urllib.parse.urlsplit(page_url)
+        if (
+            parsed_page.hostname != 'clash-meta.github.io'
+            or parsed_page.path.rstrip('/') != '/newly-discovered-nodes/index.html'
+            or parsed_page.username
+            or parsed_page.password
+        ):
+            raise ValueError("Unexpected Clash Meta discovery page URL.")
+
+        query = urllib.parse.parse_qs(parsed_page.query, keep_blank_values=True)
+        date_values = query.get('date') or []
+        if len(date_values) != 1:
+            raise ValueError("Clash Meta discovery page must contain one date parameter.")
+        date_match = re.fullmatch(r'(\d{4})-(\d{1,2})-(\d{1,2})', date_values[0])
+        if not date_match:
+            raise ValueError("Invalid discovery page date; expected YYYY-M-D.")
+        try:
+            page_date = datetime(
+                int(date_match.group(1)),
+                int(date_match.group(2)),
+                int(date_match.group(3)),
+            )
+        except ValueError as exc:
+            raise ValueError("Invalid calendar date in discovery page URL.") from exc
+
+        response = requests.get(
+            page_url,
+            timeout=(5, 15),
+            headers={
+                'User-Agent': 'nodesCatch2-clash-meta-discovery/1.0',
+                'Accept': 'text/html,application/xhtml+xml',
+            },
+        )
         try:
             response.raise_for_status()
+            final_url = getattr(response, 'url', page_url)
+            final_page = urllib.parse.urlsplit(final_url)
+            if final_page.hostname != 'clash-meta.github.io':
+                raise ValueError("Clash Meta discovery page redirected to an untrusted host.")
             raw = getattr(response, 'content', b'')
             if not isinstance(raw, bytes):
                 raw = str(raw).encode('utf-8')
             if not raw or len(raw) > 2 * 1024 * 1024:
-                raise ValueError("Subscription index is empty or exceeds 2 MiB.")
-            payload = json.loads(raw.decode('utf-8-sig', errors='strict'))
+                raise ValueError("Clash Meta discovery page is empty or exceeds 2 MiB.")
+            html_text = raw.decode('utf-8-sig', errors='strict')
+            if not re.search(
+                r'<body\b[^>]*data-page=[\\"\']newly_discovered_nodes[\\"\']',
+                html_text,
+                re.IGNORECASE,
+            ):
+                raise ValueError("Unexpected HTML: not the newly-discovered-nodes page.")
         finally:
             close = getattr(response, 'close', None)
             if callable(close):
                 close()
 
-        if not isinstance(payload, dict) or not isinstance(payload.get('articles'), list):
-            raise ValueError("Subscription index must contain an articles array.")
+        year = page_date.strftime('%Y')
+        month = page_date.strftime('%m')
+        date_stamp = page_date.strftime('%Y%m%d')
+        allowed_domains = item.get('allowed_domains') or ['node.freeclashnode.com']
+        if 'node.freeclashnode.com' not in allowed_domains:
+            raise ValueError("TXT subscription host is not allowlisted.")
 
-        expanded, seen_urls = [], set()
-        for article in payload['articles']:
-            if not isinstance(article, dict) or not isinstance(article.get('subscriptions'), list):
-                continue
-            for subscription in article['subscriptions']:
-                if len(expanded) >= 100:
-                    print("  -> Subscription index reached 100 supported URL limit.")
-                    return expanded
-                if not isinstance(subscription, dict) or subscription.get('online') is not True:
-                    continue
-                sub_type = str(subscription.get('type') or '').strip().lower()
-                sub_url = subscription.get('url')
-                if sub_type not in ('clash', 'v2ray') or not isinstance(sub_url, str):
-                    continue
-                parsed = urllib.parse.urlsplit(sub_url)
-                if parsed.scheme.lower() != 'https' or not parsed.hostname or parsed.username or parsed.password:
-                    continue
-                if not any(
-                    parsed.hostname == domain or parsed.hostname.endswith('.' + domain)
-                    for domain in allowed_domains if isinstance(domain, str) and domain
-                ):
-                    continue
-                normalized_url = urllib.parse.urlunsplit((
-                    'https', parsed.netloc.lower(), parsed.path, parsed.query, ''
-                ))
-                if normalized_url in seen_urls:
-                    continue
-                seen_urls.add(normalized_url)
-                expanded.append({
-                    'id': item.get('id'),
-                    'remarks': f"{item.get('remarks', 'Subscription index')} / {subscription.get('type', 'subscription')} / {article.get('title', '')}".strip(' /'),
-                    'url': normalized_url,
-                    'enabled': True,
-                    'type': 'subscription',
-                })
+        expanded = []
+        for index in range(5):
+            sub_url = (
+                f"https://node.freeclashnode.com/uploads/{year}/{month}/"
+                f"{index}-{date_stamp}.txt"
+            )
+            expanded.append({
+                'id': item.get('id'),
+                'remarks': f"{item.get('remarks', 'Clash Meta newly discovered')} / TXT {index}",
+                'url': sub_url,
+                'enabled': True,
+                'type': 'subscription',
+            })
         return expanded
 
     @staticmethod
