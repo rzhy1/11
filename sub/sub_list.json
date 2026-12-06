@@ -1278,32 +1278,14 @@
   },
   {
     "id": 51,
-    "remarks": "AutoScrapeFreeNodes Clash Node 动态索引",
-    "site": "https://github.com/Re0XIAOPA/AutoScrapeFreeNodes",
-    "url": "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clashnode.json",
-    "update_method": "auto",
-    "type": "subscription_index_json",
+    "remarks": "Clash Meta 新发现节点（仅收集 V2Ray TXT）",
+    "site": "https://clash-meta.github.io/newly-discovered-nodes/index.html",
+    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-6",
+    "update_method": "today_query_date",
+    "type": "clash_meta_newly_discovered_txt",
     "enabled": true,
     "allowed_domains": [
-      "clashnode.github.io"
-    ],
-    "allowed_index_domains": [
-      "raw.githubusercontent.com"
-    ]
-  },
-  {
-    "id": 52,
-    "remarks": "AutoScrapeFreeNodes Clash Meta 动态索引",
-    "site": "https://github.com/Re0XIAOPA/AutoScrapeFreeNodes",
-    "url": "https://raw.githubusercontent.com/Re0XIAOPA/AutoScrapeFreeNodes/main/data/clash_meta.json",
-    "update_method": "auto",
-    "type": "subscription_index_json",
-    "enabled": true,
-    "allowed_domains": [
-      "clash-meta.github.io"
-    ],
-    "allowed_index_domains": [
-      "raw.githubusercontent.com"
+      "node.freeclashnode.com"
     ]
   }
 ]
