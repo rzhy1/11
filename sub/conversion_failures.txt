@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 11
+Total failures: 8
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -137,58 +137,4 @@ password: '[REDACTED]'
 port: 1088
 server: '[REDACTED]'
 type: socks5
-udp: true
-
-========================================================================
-[9] Protocol: socks5
-Reason: unsupported_socks5_tls_option
-TLS diagnostic: missing:skip-cert-verify
-Source ID: 51
-Source remarks: AutoScrapeFreeNodes Clash Node 动态索引 / Clash / 11月30日更新21.1M/S，2026年最新高速Singbox节点/Clash节点/Trojan节点/Shadowrocket节点/V2ray节点/SSR节点订阅链接免费节点地址分享 - Clash Node免费节点站
-Node name: 🇲🇽MX_2|72KB/s|K001-260618 [2b33d64efd58]
-Original YAML proxy (sensitive values redacted; network preserved):
-name: 🇲🇽MX_2|72KB/s|K001-260618 [2b33d64efd58]
-password: '[REDACTED]'
-port: 62000
-server: '[REDACTED]'
-skip-cert-verify: true
-sub_tag: K001-260618
-type: socks5
-username: '[REDACTED]'
-udp: true
-
-========================================================================
-[10] Protocol: socks5
-Reason: unsupported_socks5_tls_option
-TLS diagnostic: missing:skip-cert-verify
-Source ID: 51
-Source remarks: AutoScrapeFreeNodes Clash Node 动态索引 / Clash / 11月30日更新21.1M/S，2026年最新高速Singbox节点/Clash节点/Trojan节点/Shadowrocket节点/V2ray节点/SSR节点订阅链接免费节点地址分享 - Clash Node免费节点站
-Node name: 🇮🇩ID_1|271KB/s|S001-260618 [60c87f168b5f]
-Original YAML proxy (sensitive values redacted; network preserved):
-name: 🇮🇩ID_1|271KB/s|S001-260618 [60c87f168b5f]
-password: '[REDACTED]'
-port: 62000
-server: '[REDACTED]'
-skip-cert-verify: true
-sub_tag: S001-260618
-type: socks5
-username: '[REDACTED]'
-udp: true
-
-========================================================================
-[11] Protocol: socks5
-Reason: unsupported_socks5_tls_option
-TLS diagnostic: missing:skip-cert-verify
-Source ID: 51
-Source remarks: AutoScrapeFreeNodes Clash Node 动态索引 / Clash / 11月30日更新21.1M/S，2026年最新高速Singbox节点/Clash节点/Trojan节点/Shadowrocket节点/V2ray节点/SSR节点订阅链接免费节点地址分享 - Clash Node免费节点站
-Node name: 🇺🇸US_85|299KB/s|S001-260618 [651b8e8a6ebb]
-Original YAML proxy (sensitive values redacted; network preserved):
-name: 🇺🇸US_85|299KB/s|S001-260618 [651b8e8a6ebb]
-password: '[REDACTED]'
-port: 62000
-server: '[REDACTED]'
-skip-cert-verify: true
-sub_tag: S001-260618
-type: socks5
-username: '[REDACTED]'
 udp: true
