@@ -75,56 +75,62 @@ x-toolall-mihomo: true
 ========================================================================
 [5] Protocol: vmess
 Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
+TLS diagnostic: disabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: DE 🇩🇪 | @Raydikalx | FEC0D0
+Node name: JP 🇯🇵 | @Raydikalx | 18C67C
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: DE 🇩🇪 | @Raydikalx | FEC0D0
-network: xhttp
-port: 442
+name: JP 🇯🇵 | @Raydikalx | 18C67C
+network: tcp#🎡90@oneclickvpnkeys
+port: 4433
 server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
+tls: false
 type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
 [6] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | AB80E0
+Node name: NL 🇳🇱 | @Raydikalx | 347E60
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: US 🇺🇸 | @Raydikalx | AB80E0
-network: xhttp
-port: 80
+name: NL 🇳🇱 | @Raydikalx | 347E60
+network: grpc
+port: 8080
 server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: false
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
 [7] Protocol: trojan
 Reason: trojan_unsupported_transport_or_option
-TLS diagnostic: missing:sni
+TLS diagnostic: missing:sni+client-fingerprint
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: trojan-2108264134
+Node name: 🇳🇴NO_1|2.2MB/s
 Original YAML proxy (sensitive values redacted; network preserved):
-name: trojan-2108264134
-network: raw
+client-fingerprint: chrome
+name: 🇳🇴NO_1|2.2MB/s
+network: ws
 password: '[REDACTED]'
-port: 8620
+port: 8443
 server: '[REDACTED]'
+skip-cert-verify: false
 sni: '[REDACTED]'
 type: trojan
+udp: true
+ws-opts:
+  headers:
+    User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
+      like Gecko) Chrome/62.0.3202.94 Safari/537.36
+  path: ''
 
 ========================================================================
 [8] Protocol: socks5
