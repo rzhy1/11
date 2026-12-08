@@ -58,36 +58,36 @@ sni: '[REDACTED]'
 ========================================================================
 [4] Protocol: vmess
 Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
+TLS diagnostic: disabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | 9C69DC
+Node name: JP 🇯🇵 | @Raydikalx | 18C67C
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IR 🇮🇷 | @Raydikalx | 9C69DC
-network: xhttp
-port: 2105
+name: JP 🇯🇵 | @Raydikalx | 18C67C
+network: tcp#🎡90@oneclickvpnkeys
+port: 4433
 server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
+tls: false
 type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
 [5] Protocol: vmess
-Reason: vmess_missing_grpc_service_name
-TLS diagnostic: enabled:no-options
+Reason: vmess_unsupported_network
+TLS diagnostic: enabled:servername
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: NL 🇳🇱 | @Raydikalx | B98D8C
+Node name: US 🇺🇸 | @Raydikalx | 2D3F12
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: NL 🇳🇱 | @Raydikalx | B98D8C
-network: grpc
-port: 8080
+name: US 🇺🇸 | @Raydikalx | 2D3F12
+network: xhttp
+port: 443
 server: '[REDACTED]'
+servername: '[REDACTED]'
 tls: true
 type: vmess
 uuid: '[REDACTED]'
