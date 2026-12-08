@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 9
+Total failures: 7
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -56,51 +56,35 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[4] Protocol: socks5
-Reason: unsupported_socks5_tls_option
-TLS diagnostic: missing:skip-cert-verify
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: D🔴🇰🇷hos[📺🎮]_dokng.com_f7be86c8
-Original YAML proxy (sensitive values redacted; network preserved):
-name: D🔴🇰🇷hos[📺🎮]_dokng.com_f7be86c8
-password: '[REDACTED]'
-port: 1090
-server: '[REDACTED]'
-skip-cert-verify: true
-type: socks5
-username: '[REDACTED]'
-x-toolall-mihomo: true
-
-========================================================================
-[5] Protocol: vmess
+[4] Protocol: vmess
 Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
+TLS diagnostic: enabled:servername
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: JP 🇯🇵 | @Raydikalx | 18C67C
+Node name: IR 🇮🇷 | @Raydikalx | 9C69DC
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: JP 🇯🇵 | @Raydikalx | 18C67C
-network: tcp#🎡90@oneclickvpnkeys
-port: 4433
+name: IR 🇮🇷 | @Raydikalx | 9C69DC
+network: xhttp
+port: 2105
 server: '[REDACTED]'
-tls: false
+servername: '[REDACTED]'
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
-[6] Protocol: vmess
+[5] Protocol: vmess
 Reason: vmess_missing_grpc_service_name
 TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: NL 🇳🇱 | @Raydikalx | 347E60
+Node name: NL 🇳🇱 | @Raydikalx | B98D8C
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: NL 🇳🇱 | @Raydikalx | 347E60
+name: NL 🇳🇱 | @Raydikalx | B98D8C
 network: grpc
 port: 8080
 server: '[REDACTED]'
@@ -109,31 +93,7 @@ type: vmess
 uuid: '[REDACTED]'
 
 ========================================================================
-[7] Protocol: trojan
-Reason: trojan_unsupported_transport_or_option
-TLS diagnostic: missing:sni+client-fingerprint
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: 🇳🇴NO_1|2.2MB/s
-Original YAML proxy (sensitive values redacted; network preserved):
-client-fingerprint: chrome
-name: 🇳🇴NO_1|2.2MB/s
-network: ws
-password: '[REDACTED]'
-port: 8443
-server: '[REDACTED]'
-skip-cert-verify: false
-sni: '[REDACTED]'
-type: trojan
-udp: true
-ws-opts:
-  headers:
-    User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
-      like Gecko) Chrome/62.0.3202.94 Safari/537.36
-  path: ''
-
-========================================================================
-[8] Protocol: socks5
+[6] Protocol: socks5
 Reason: unsupported_socks5_tls_option
 TLS diagnostic: missing:skip-cert-verify
 Source ID: 49
@@ -149,7 +109,7 @@ type: socks5
 username: '[REDACTED]'
 
 ========================================================================
-[9] Protocol: socks5
+[7] Protocol: socks5
 Reason: incomplete_socks5_auth
 TLS diagnostic: missing:no-options
 Source ID: 49
