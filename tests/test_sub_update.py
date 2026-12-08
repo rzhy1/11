@@ -187,6 +187,18 @@ class CfmemSubscriptionUpdateTests(unittest.TestCase):
         self.assertEqual(result, current_url)
         self.updater.url_updated.assert_not_called()
 
+    def test_change_date_rejects_untrusted_subscription_host(self):
+        homepage = '<a href="https://evil.example/node-sub/abcdef1234567890/v2ray">V2Ray 订阅链接</a>'
+        session = Mock()
+        session.get.return_value = self.response(homepage)
+        self.updater._get_session = Mock(return_value=session)
+        current_url = "https://nodebuf.com/node-sub/old-code/v2ray"
+
+        result = self.updater.change_date(28, current_url)
+
+        self.assertEqual(result, current_url)
+        self.updater.url_updated.assert_not_called()
+
     def test_change_date_uses_v2ray_link_embedded_on_homepage(self):
         subscription_url = (
             "https://nodebuf.com/node-sub/"
