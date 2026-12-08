@@ -132,5 +132,76 @@ class ClashProviderDiscoveryTests(unittest.TestCase):
         self.assertFalse(self.updater.url_updated('https://example.com/a'))
 
 
+class CfmemSubscriptionUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.updater = update.__new__(update)
+        self.updater.url_updated = Mock(return_value=True)
+
+    @staticmethod
+    def response(text):
+        result = Mock()
+        result.text = text
+        result.raise_for_status = Mock()
+        return result
+
+    def test_change_date_selects_latest_cfmem_node_page_and_v2ray_link(self):
+        homepage = """
+        <a href="/nodes/2026-12-07-2000/">旧节点</a>
+        <a href="/nodes/2026-12-08-0800/">早间节点</a>
+        <a href="/nodes/2026-12-08-2000/">晚间节点</a>
+        """
+        subscription_url = (
+            "https://nodebuf.com/node-sub/"
+            "bb28a19f1aeef219e87ef3ffc69e91ad46f356ca9ba93d567e4a84f0fbffdaa6/v2ray"
+        )
+        latest_page = f'<a href="{subscription_url}">V2Ray 订阅链接</a>'
+        session = Mock()
+        session.get.side_effect = [
+            self.response(homepage),
+            self.response(latest_page),
+        ]
+        self.updater._get_session = Mock(return_value=session)
+
+        result = self.updater.change_date(
+            28, "https://nodebuf.com/node-sub/old-code/v2ray"
+        )
+
+        self.assertEqual(result, subscription_url)
+        self.assertEqual(session.get.call_count, 2)
+        self.updater.url_updated.assert_called_once_with(subscription_url)
+        self.assertIn("/nodes/2026-12-08-2000/", session.get.call_args_list[1].args[0])
+
+    def test_change_date_keeps_current_url_when_v2ray_link_is_missing(self):
+        homepage = '<a href="/nodes/2026-12-08-2000/">最新节点</a>'
+        latest_page = '<a href="https://nodebuf.com/node-sub/abcdef1234567890/mihomo">Clash 订阅链接</a>'
+        session = Mock()
+        session.get.side_effect = [
+            self.response(homepage),
+            self.response(latest_page),
+        ]
+        self.updater._get_session = Mock(return_value=session)
+        current_url = "https://nodebuf.com/node-sub/old-code/v2ray"
+
+        result = self.updater.change_date(28, current_url)
+
+        self.assertEqual(result, current_url)
+        self.updater.url_updated.assert_not_called()
+
+    def test_change_date_uses_v2ray_link_embedded_on_homepage(self):
+        subscription_url = (
+            "https://nodebuf.com/node-sub/"
+            "bb28a19f1aeef219e87ef3ffc69e91ad46f356ca9ba93d567e4a84f0fbffdaa6/v2ray"
+        )
+        homepage = f'<a href="{subscription_url}">V2Ray 订阅链接</a>'
+        session = Mock()
+        session.get.return_value = self.response(homepage)
+        self.updater._get_session = Mock(return_value=session)
+
+        result = self.updater.change_date(28, "https://nodebuf.com/node-sub/old/v2ray")
+
+        self.assertEqual(result, subscription_url)
+        self.assertEqual(session.get.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
