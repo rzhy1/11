@@ -254,8 +254,8 @@
   {
     "id": 28,
     "remarks": "www.cfmem.com",
-    "site": "https://oss.v2rayse.com",
-    "url": "https://oss.v2rayse.com/proxies/data/2024-04-18/BeJsAke.txt",
+    "site": "https://www.cfmem.com/nodes/2026-12-08-2000/",
+    "url": "https://nodebuf.com/node-sub/bb28a19f1aeef219e87ef3ffc69e91ad46f356ca9ba93d567e4a84f0fbffdaa6/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": false
