@@ -510,26 +510,70 @@ class update:
 
         if sub_id == 28:
             try:
-                url_date = datetime.today().strftime('%Y%m%d')
-                url = "https://www.cfmem.com/"
-                response = session.get(url, headers=self.DEFAULT_HEADERS, timeout=(5, 15))
+                homepage_url = "https://www.cfmem.com/"
+                response = session.get(
+                    homepage_url, headers=self.DEFAULT_HEADERS, timeout=(5, 15)
+                )
                 response.raise_for_status()
-                soup = BeautifulSoup(response.text, "html.parser")
-                link = soup.find("a", href=lambda href: href and url_date in href)
-                if link and link.get("href"):
-                    link_url = urljoin(url, link["href"])
-                    link_response = session.get(link_url, headers=self.DEFAULT_HEADERS, timeout=(5, 15))
-                    link_response.raise_for_status()
-                    link_soup = BeautifulSoup(link_response.text, "html.parser")
-                    for text in link_soup.stripped_strings:
-                        if "v2ray订阅链接" in text or text.lower().endswith(".txt"):
-                            match = re.search(r'https?://[^\s<>"\']+?\.txt\b', text)
-                            if match:
-                                candidate = match.group(0)
-                                if self.url_updated(candidate):
-                                    return candidate
+                homepage = BeautifulSoup(response.text, "html.parser")
+
+                # 首页可能列出多个历史节点页；按 URL 中的日期和时间选择最新页，
+                # 不依赖页面 DOM 顺序，也不把系统当天日期误当成文章日期。
+                node_pages = {}
+                page_pattern = re.compile(
+                    r"/nodes/(\\d{4}-\\d{2}-\\d{2})-(\\d{4})/?(?:[?#].*)?$"
+                )
+                for anchor in homepage.find_all("a", href=True):
+                    page_url = urljoin(homepage_url, anchor["href"].strip())
+                    parsed_page = urlparse(page_url)
+                    if parsed_page.hostname not in ("www.cfmem.com", "cfmem.com"):
+                        continue
+                    match = page_pattern.search(parsed_page.path)
+                    if not match:
+                        continue
+                    try:
+                        published_at = datetime.strptime(
+                            match.group(1) + match.group(2), "%Y-%m-%d%H%M"
+                        )
+                    except ValueError:
+                        continue
+                    node_pages[published_at] = page_url
+
+                # 若首页本身直接包含 V2Ray 订阅链接，也允许直接提取。
+                candidate_pages = [
+                    (homepage_url, homepage)
+                ]
+                if node_pages:
+                    latest_page_url = max(node_pages.items(), key=lambda item: item[0])[1]
+                    page_response = session.get(
+                        latest_page_url, headers=self.DEFAULT_HEADERS, timeout=(5, 15)
+                    )
+                    page_response.raise_for_status()
+                    candidate_pages.insert(
+                        0, (latest_page_url, BeautifulSoup(page_response.text, "html.parser"))
+                    )
+
+                v2ray_pattern = re.compile(
+                    r"^https?://nodebuf\\.com/node-sub/[a-f0-9]{32,128}/v2ray/?$",
+                    re.IGNORECASE,
+                )
+                for page_url, page_soup in candidate_pages:
+                    for anchor in page_soup.find_all("a", href=True):
+                        label = re.sub(
+                            r"\\s+", "", anchor.get_text(" ", strip=True)
+                        ).casefold()
+                        candidate = urljoin(page_url, anchor["href"].strip())
+                        if not v2ray_pattern.fullmatch(candidate):
+                            continue
+                        if "v2ray" not in label and "v2ray" not in candidate.casefold():
+                            continue
+                        if self.url_updated(candidate):
+                            print(f"ID 28 found verified CFMem V2Ray subscription: {candidate}")
+                            return candidate
+
+                print("ID 28 could not find a valid V2Ray subscription on the latest CFMem page.")
             except Exception as e:
-                print(f"ID 28 获取最新链接失败: {e}")
+                print(f"ID 28 获取 CFMem 最新 V2Ray 订阅链接失败: {e}")
             return current_url
 
         if sub_id in (32, 36):
