@@ -521,7 +521,7 @@ class update:
                 # 不依赖页面 DOM 顺序，也不把系统当天日期误当成文章日期。
                 node_pages = {}
                 page_pattern = re.compile(
-                    r"/nodes/(\\d{4}-\\d{2}-\\d{2})-(\\d{4})/?(?:[?#].*)?$"
+                    r"/nodes/(\d{4}-\d{2}-\d{2})-(\d{4})/?(?:[?#].*)?$"
                 )
                 for anchor in homepage.find_all("a", href=True):
                     page_url = urljoin(homepage_url, anchor["href"].strip())
@@ -554,13 +554,13 @@ class update:
                     )
 
                 v2ray_pattern = re.compile(
-                    r"^https?://nodebuf\\.com/node-sub/[a-f0-9]{32,128}/v2ray/?$",
+                    r"^https?://nodebuf\.com/node-sub/[a-f0-9]{32,128}/v2ray/?$",
                     re.IGNORECASE,
                 )
                 for page_url, page_soup in candidate_pages:
                     for anchor in page_soup.find_all("a", href=True):
                         label = re.sub(
-                            r"\\s+", "", anchor.get_text(" ", strip=True)
+                            r"\s+", "", anchor.get_text(" ", strip=True)
                         ).casefold()
                         candidate = urljoin(page_url, anchor["href"].strip())
                         if not v2ray_pattern.fullmatch(candidate):
