@@ -66,7 +66,7 @@
     "id": 7,
     "remarks": "https://clashfreenode.com/",
     "site": "https://clashfreenode.com/",
-    "url": "https://nodebus.net/cfn/d3be462dba1c7a1f/20261208-v2ray.txt",
+    "url": "https://nodebus.net/cfn/582e3515f8144c1b/20261209-v2ray.txt",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
@@ -165,7 +165,7 @@
     "id": 18,
     "remarks": "⭐github.com",
     "site": "https://github.com/aiboboxx/v2rayfree",
-    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261209",
+    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261210",
     "update_method": "page_release",
     "type": "subscription",
     "enabled": true
@@ -255,7 +255,7 @@
     "id": 28,
     "remarks": "www.cfmem.com",
     "site": "https://www.cfmem.com/",
-    "url": "https://nodebuf.com/node-sub/bb28a19f1aeef219e87ef3ffc69e91ad46f356ca9ba93d567e4a84f0fbffdaa6/v2ray",
+    "url": "https://nodebuf.com/node-sub/b2ece0a61b4139301db01445a4997fd43e87e269f3a4b1a062f0b81e8f791cb4/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
@@ -1360,7 +1360,7 @@
     "id": 51,
     "remarks": "Clash Meta 新发现节点（仅收集 V2Ray TXT）",
     "site": "https://clash-meta.github.io/newly-discovered-nodes/index.html",
-    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-9",
+    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-10",
     "update_method": "today_query_date",
     "type": "clash_meta_newly_discovered_txt",
     "enabled": true,

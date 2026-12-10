@@ -56,36 +56,34 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[4] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
-Source ID: 48
+[4] Protocol: ss
+Reason: missing_required_field_or_unsupported_option
+TLS diagnostic: missing:no-options
+Source ID: 42
 Source remarks: ⭐github.com
-Node name: JP 🇯🇵 | @Raydikalx | 18C67C
+Node name: 🇯🇵 日本2|@ripaojiedian
 Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: JP 🇯🇵 | @Raydikalx | 18C67C
-network: tcp#🎡90@oneclickvpnkeys
-port: 4433
+name: 🇯🇵 日本2|@ripaojiedian
 server: '[REDACTED]'
-tls: false
-type: vmess
-uuid: '[REDACTED]'
+port: 5555
+type: ss
+cipher: aes-256-gcm
+password: '[REDACTED]'
+udp: true
 
 ========================================================================
 [5] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | 2D3F12
+Node name: Global 🌐 | @Raydikalx | 18515F
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: US 🇺🇸 | @Raydikalx | 2D3F12
-network: xhttp
-port: 443
+name: Global 🌐 | @Raydikalx | 18515F
+network: grpc
+port: 41787
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: true
