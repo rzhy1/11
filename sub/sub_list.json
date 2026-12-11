@@ -267,7 +267,7 @@
     "url": "https://raw.githubusercontent.com/xiaoji235/airport-free/refs/heads/main/v2ray.txt",
     "update_method": "auto",
     "type": "raw_text_url",
-    "enabled": true
+    "enabled": false
   },
   {
     "id": 30,
