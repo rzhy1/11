@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 5
+Total failures: 4
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -57,36 +57,17 @@ sni: '[REDACTED]'
 
 ========================================================================
 [4] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: FI 🇫🇮 | @Raydikalx | 3EC3E2
+Node name: NL 🇳🇱 | @Raydikalx | 50A4BE
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: FI 🇫🇮 | @Raydikalx | 3EC3E2
-network: xhttp
-port: 40864
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: false
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[5] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | 088696
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: IR 🇮🇷 | @Raydikalx | 088696
-network: xhttp
-port: 54512
+name: NL 🇳🇱 | @Raydikalx | 50A4BE
+network: grpc
+port: 8080
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: true
