@@ -167,6 +167,7 @@ jobs:
             exit 0
           fi
           git commit -m "Update large-source tested nodes"
+          git pull --rebase origin master
           git push origin HEAD:master
 
       - name: Write run summary
