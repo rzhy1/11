@@ -10,7 +10,6 @@ import os
 import re
 import socket
 import requests
-import yaml
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -20,12 +19,11 @@ class update:
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                       '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     }
-    MAX_PROVIDER_BYTES = 10 * 1024 * 1024  # 10 MB
+    MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
     def __init__(self, config=None):
         config = config if isinstance(config, dict) else {}
         self.list_file = config.get('list_file') or './sub/sub_list.json'
-        self.allow_private_provider_urls = bool(config.get('allow_private_provider_urls', False))
         self._session = None
         self.raw_list = self._load_list()
         if not self.raw_list:
@@ -108,9 +106,6 @@ class update:
         parsed = urlparse(url.strip())
         if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname:
             return False, 'unsupported_scheme_or_host'
-        if getattr(self, 'allow_private_provider_urls', False):
-            return True, None
-
         hostname = parsed.hostname.strip().lower()
         if hostname in ('localhost', 'localhost.localdomain') or hostname.endswith('.local'):
             return False, 'disallowed_local_hostname'
@@ -145,7 +140,7 @@ class update:
                 return False, 'disallowed_resolved_private_ip'
         return True, None
 
-    def _safe_get_bytes(self, url, headers=None, timeout=(5, 20), max_bytes=MAX_PROVIDER_BYTES, check_ssrf=False):
+    def _safe_get_bytes(self, url, headers=None, timeout=(5, 20), max_bytes=MAX_DOWNLOAD_BYTES, check_ssrf=False):
         """支持重定向逐跳安全校验与流式体积限制的 GET 请求。"""
         session = self._get_session()
         current_url = url
@@ -235,8 +230,7 @@ class update:
 
             update_method = sub.get('update_method')
             if not update_method:
-                if sub.get('type') != 'clash_profile':
-                    print(f'{sub_id} Url not changed! Please define update method.')
+                print(f'{sub_id} Url not changed! Please define update method.')
                 continue
 
             if update_method == 'auto':
@@ -268,154 +262,6 @@ class update:
         if changed:
             self._save_list()
 
-        self.update_clash_profiles()
-
-    def update_clash_profiles(self):
-        """以远程 Profile 为 Provider 清单的唯一事实来源，刷新本地缓存。"""
-        profiles = [
-            item for item in self.raw_list
-            if isinstance(item, dict)
-            and item.get('enabled')
-            and item.get('type') == 'clash_profile'
-            and item.get('url')
-        ]
-        if not profiles:
-            return
-
-        changed = False
-        for profile in profiles:
-            # ID 49 必须严格跟随上游 Profile：本地 providers 只是运行间缓存，
-            # 不能在上游读取失败或 Provider 列表变空时继续作为回退数据源。
-            # dynamic_providers 也允许其他 Profile 显式启用相同语义。
-            authoritative = (
-                str(profile.get('id')) == '49'
-                or profile.get('dynamic_providers') is True
-            )
-            profile_id = profile.get('id')
-            try:
-                providers = self._collect_clash_providers(profile['url'])
-                if profile.get('providers') != providers:
-                    profile['providers'] = providers
-                    changed = True
-                print(
-                    f"Clash Profile [{profile_id}] synchronized "
-                    f"{len(providers)} remote providers."
-                )
-                if not providers:
-                    print(
-                        f"Clash Profile [{profile_id}] currently exposes no HTTP "
-                        "providers; its provider cache has been cleared."
-                    )
-            except Exception as e:
-                if authoritative:
-                    # Fail closed for ID 49: stale cached URLs may point to removed
-                    # or dead upstreams, so never merge them after a failed refresh.
-                    if profile.get('providers') != []:
-                        profile['providers'] = []
-                        changed = True
-                    print(
-                        f"Clash Profile [{profile_id}] refresh failed; "
-                        f"cleared stale provider cache: {e}"
-                    )
-                else:
-                    print(
-                        f"Clash Profile [{profile_id}] refresh failed; "
-                        f"keeping cached provider list: {e}"
-                    )
-
-        if changed:
-            self._save_list()
-
-    def _collect_clash_providers(self, profile_url, max_depth=4):
-        """递归下载 YAML 配置以发现 proxy-providers；不解析节点内容。"""
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (compatible; SubscriptionProviderCollector/1.0)'
-        }
-        providers = []
-        recorded = set()
-        fetched_urls = set()
-
-        def walk_config(config, source_url, depth):
-            if depth > max_depth or not isinstance(config, dict):
-                return
-
-            provider_map = config.get('proxy-providers')
-            if not isinstance(provider_map, dict):
-                return
-
-            for provider_name, provider_config in provider_map.items():
-                if not isinstance(provider_config, dict):
-                    continue
-
-                provider_type = str(provider_config.get('type') or 'http').lower()
-                raw_url = provider_config.get('url')
-                if provider_type != 'http' or not isinstance(raw_url, str) or not raw_url.strip():
-                    continue
-
-                provider_url = urljoin(source_url, raw_url.strip())
-                safe, reason = self._is_safe_http_url(provider_url)
-                if not safe:
-                    print(f"  Skipped unsafe Provider URL [{provider_name}]: {reason}")
-                    continue
-
-                override = provider_config.get('override') or {}
-                if not isinstance(override, dict):
-                    override = {}
-
-                record_key = (str(provider_name), provider_url)
-                if record_key not in recorded:
-                    providers.append({
-                        'name': str(provider_name),
-                        'url': provider_url,
-                        'type': provider_type,
-                        'path': provider_config.get('path'),
-                        'interval': provider_config.get('interval'),
-                        'exclude_filter': provider_config.get('exclude-filter') or provider_config.get('exclude_filter'),
-                        'filter': provider_config.get('filter'),
-                        'exclude_type': provider_config.get('exclude-type') or provider_config.get('exclude_type') or [],
-                        'header': provider_config.get('header') or {},
-                        'additional_prefix': override.get('additional-prefix') or override.get('additional_prefix') or '',
-                        'additional_suffix': override.get('additional-suffix') or override.get('additional_suffix') or '',
-                        'proxy_name': override.get('proxy-name') or override.get('proxy_name') or {},
-                        'source_url': source_url,
-                        'depth': depth
-                    })
-                    recorded.add(record_key)
-
-                if provider_url in fetched_urls or depth >= max_depth:
-                    continue
-
-                fetched_urls.add(provider_url)
-                try:
-                    _, final_url, child_bytes = self._safe_get_bytes(
-                        provider_url,
-                        headers=headers,
-                        timeout=(5, 20),
-                        check_ssrf=True,
-                    )
-                    child_text = child_bytes.decode('utf-8-sig', errors='replace')
-                    # 普通节点/Base64 订阅不含 proxy-providers，直接跳过 YAML 解析以节省开销。
-                    if 'proxy-providers' not in child_text:
-                        continue
-                    child_config = yaml.safe_load(child_text)
-                    if isinstance(child_config, dict):
-                        walk_config(child_config, final_url or provider_url, depth + 1)
-                except Exception as e:
-                    print(f"  Provider YAML discovery skipped [{provider_name}]: {e}")
-
-        _, final_profile_url, profile_bytes = self._safe_get_bytes(
-            profile_url,
-            headers=headers,
-            timeout=(5, 25),
-            check_ssrf=True,
-        )
-        profile_text = profile_bytes.decode('utf-8-sig', errors='replace')
-        profile_config = yaml.safe_load(profile_text)
-        if not isinstance(profile_config, dict):
-            raise ValueError("Clash Profile YAML root must be a mapping.")
-
-        walk_config(profile_config, final_profile_url or profile_url, 0)
-        return providers
 
     @staticmethod
     def today_query_date(current_url):
