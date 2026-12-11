@@ -167,7 +167,8 @@ jobs:
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 5000
-          CONCURRENCY = 160
+          # 适度提高并发；保留单节点超时与真实 HTTP 204 验证，避免只测端口造成假阳性。
+          CONCURRENCY = 300
           SCHEME_PREFIXES = (
               "vmess://", "vless://", "ss://", "ssr://", "trojan://",
               "hysteria://", "hysteria2://", "hy2://", "tuic://",
@@ -291,14 +292,30 @@ jobs:
                   ]
                   if len(loaded) == len(segment):
                       loaded_total += len(loaded)
-                      print(f"{label}: loaded {len(loaded)}/{len(segment)}; testing")
+                      print(
+                          f"[进度] 已由 Mihomo 加载 {len(loaded)}/{len(segment)} 个；"
+                          f"全局已完成测速 {tested_total}/{len(links)}，"
+                          f"剩余 {len(links) - tested_total} 个待处理；"
+                          f"当前并发 {CONCURRENCY}",
+                          flush=True,
+                      )
                       with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
                           futures = [pool.submit(test_proxy, proxy) for proxy in loaded]
+                          segment_completed = 0
                           for future in concurrent.futures.as_completed(futures):
                               result = future.result()
                               if result:
                                   passed.add(result[0])
-                      tested_total += len(loaded)
+                              tested_total += 1
+                              segment_completed += 1
+                              if segment_completed % 100 == 0 or segment_completed == len(loaded):
+                                  print(
+                                      f"[测速进度] 已测试 {tested_total}/{len(links)}，"
+                                      f"剩余 {len(links) - tested_total}；"
+                                      f"本批 {segment_completed}/{len(loaded)}，"
+                                      f"可用节点 {len(passed)}",
+                                      flush=True,
+                                  )
                       return
 
               finally:
