@@ -63,6 +63,7 @@ class merge:
         self.merge_dir = file_dir['merge_dir']
         self.readme_file = file_dir.get('readme_file')
         self.format_config = format_config if isinstance(format_config, dict) else {}
+        self._singbox_discovery_failed = False
         self.url_list = self.read_list()
         self.merge_succeeded = self.sub_merge()
         if self.readme_file and self.merge_succeeded:
@@ -121,6 +122,7 @@ class merge:
                     f"{len(shards)} all-verified JSON shards."
                 )
             except Exception as exc:
+                self._singbox_discovery_failed = True
                 print(f"Sing-box source [ID: {item.get('id')}] discovery failed: {exc}")
         return expanded_list
 
@@ -137,7 +139,7 @@ class merge:
             raise ValueError("Unexpected Au1rxx manifest URL.")
         directory_url = item.get('directory_url') or (
             "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/"
-            "contents/output/all-verified?ref=main"
+            "contents/output/all-verified?ref=main&per_page=100"
         )
         expected_directory_url = (
             "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/"
@@ -3096,9 +3098,11 @@ class merge:
             if callable(close):
                 close()
 
+        singbox_integrity_failed = getattr(self, '_singbox_discovery_failed', False)
         for source_id, expected_count in sorted(singbox_expected_counts.items()):
             actual_count = singbox_actual_counts.get(source_id, 0)
             if isinstance(expected_count, int) and actual_count != expected_count:
+                singbox_integrity_failed = True
                 print(
                     f"WARNING: Au1rxx manifest count mismatch for ID{source_id}: "
                     f"manifest={expected_count}, parsed={actual_count}. "
@@ -3122,6 +3126,10 @@ class merge:
                 )
             except Exception as report_error:
                 print(f'Warning: Could not write conversion failure report: {report_error}')
+
+        if singbox_integrity_failed:
+            print('🔴🔴🔴🔴 Au1rxx sing-box discovery/count validation failed; preserving previous output.')
+            return False
 
         if not all_nodes_raw:
             print('🔴🔴🔴🔴 Merging failed: No nodes collected; preserving previous output.')
