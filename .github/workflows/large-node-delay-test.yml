@@ -185,7 +185,8 @@ jobs:
           passed = set()
           loaded_total = 0
           tested_total = 0
-          batch_total = (len(links) + BATCH_SIZE - 1) // BATCH_SIZE
+          skipped_total = 0
+          process_count = 0
 
           def api_json(url, timeout=3):
               request = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -197,9 +198,7 @@ jobs:
               if not isinstance(name, str) or not name.startswith("LC"):
                   return None
               query = urllib.parse.urlencode({
-                  "url": TEST_URL,
-                  "timeout": str(TIMEOUT_MS),
-                  "expected": "204",
+                  "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
               })
               endpoint = API + "/proxies/" + urllib.parse.quote(name, safe="") + "/delay?" + query
               try:
@@ -211,21 +210,30 @@ jobs:
                   pass
               return None
 
-          for batch_index, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
-              batch = links[offset:offset + BATCH_SIZE]
-              batch_dir = (WORK / f"mihomo-batch-{batch_index:03d}").resolve()
-              batch_dir.mkdir(parents=True, exist_ok=True)
+          def stop_process(process):
+              if process is None:
+                  return
+              if process.poll() is None:
+                  process.terminate()
+                  try:
+                      process.wait(timeout=8)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      process.wait(timeout=8)
+
+          def run_segment(segment, first_global_index, label):
+              global loaded_total, tested_total, skipped_total, process_count
+              process_count += 1
+              segment_dir = (WORK / f"mihomo-{label}").resolve()
+              segment_dir.mkdir(parents=True, exist_ok=True)
               original_by_tag = {}
               tagged_lines = []
-
-              for local_index, original in enumerate(batch, start=offset + 1):
-                  tag = f"LC{local_index:08d}"
-                  # Replace only the temporary test name; retain the exact original URI for output.
-                  uri = original.split("#", 1)[0] + "#" + tag
-                  tagged_lines.append(uri)
+              for local_index, original in enumerate(segment):
+                  tag = f"LC{first_global_index + local_index:08d}"
+                  tagged_lines.append(original.split("#", 1)[0] + "#" + tag)
                   original_by_tag[tag] = original
 
-              (batch_dir / "nodes.txt").write_text(
+              (segment_dir / "nodes.txt").write_text(
                   "\n".join(tagged_lines) + "\n", encoding="utf-8"
               )
               config = {
@@ -238,109 +246,113 @@ jobs:
                       "large": {"type": "file", "path": "./nodes.txt"}
                   },
                   "proxy-groups": [{
-                      "name": "CHECK",
-                      "type": "select",
-                      "use": ["large"],
-                      "proxies": ["DIRECT"],
+                      "name": "CHECK", "type": "select",
+                      "use": ["large"], "proxies": ["DIRECT"]
                   }],
                   "rules": ["MATCH,CHECK"],
               }
-              config_path = batch_dir / "config.yaml"
-              config_path.write_text(
-                  json.dumps(config, ensure_ascii=False), encoding="utf-8"
-              )
-              log_path = batch_dir / "mihomo.log"
-              with log_path.open("w", encoding="utf-8") as log_file:
-                  process = subprocess.Popen(
-                      [MIHOMO, "-d", str(batch_dir), "-f", str(config_path)],
-                      cwd=batch_dir,
-                      stdout=log_file,
-                      stderr=subprocess.STDOUT,
-                      text=True,
-                  )
-                  try:
+              config_path = segment_dir / "config.yaml"
+              config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+              log_path = segment_dir / "mihomo.log"
+              process = None
+              loaded = []
+              try:
+                  with log_path.open("w", encoding="utf-8") as log_file:
+                      process = subprocess.Popen(
+                          [MIHOMO, "-d", str(segment_dir), "-f", str(config_path)],
+                          cwd=segment_dir, stdout=log_file,
+                          stderr=subprocess.STDOUT, text=True
+                      )
+                      deadline = time.monotonic() + 20
                       provider = None
                       last_error = None
-                      deadline = time.monotonic() + 90
                       while time.monotonic() < deadline:
                           if process.poll() is not None:
-                              raise RuntimeError(
-                                  f"Mihomo exited with {process.returncode}; "
-                                  f"log: {log_path.read_text(encoding='utf-8', errors='replace')[-5000:]}"
-                              )
+                              break
                           try:
-                              provider = api_json(API + "/providers/proxies/large")
-                              if isinstance(provider, dict) and isinstance(provider.get("proxies"), list):
+                              candidate = api_json(API + "/providers/proxies/large")
+                              if isinstance(candidate, dict) and isinstance(candidate.get("proxies"), list):
+                                  provider = candidate
                                   break
                           except Exception as exc:
                               last_error = exc
-                          time.sleep(0.5)
-                      if not isinstance(provider, dict) or not isinstance(provider.get("proxies"), list):
-                          raise RuntimeError(f"Mihomo provider API did not become ready: {last_error}")
+                          time.sleep(0.25)
 
-                      loaded = [
-                          item for item in provider["proxies"]
-                          if isinstance(item, dict) and item.get("name") in original_by_tag
-                      ]
-                      loaded_total += len(loaded)
-                      unsupported = len(batch) - len(loaded)
-                      print(
-                          f"Batch {batch_index}/{batch_total}: input={len(batch)}, "
-                          f"loaded={len(loaded)}, not-loaded={unsupported}"
+                  if provider is None:
+                      log_text = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+                      raise RuntimeError(
+                          f"Mihomo controller/provider API unavailable for {label}; "
+                          f"last_error={last_error}; log={log_text}"
                       )
-                      if not loaded:
-                          raise RuntimeError(
-                              f"Mihomo loaded zero nodes in batch {batch_index}; "
-                              f"inspect {log_path}"
-                          )
 
-                      batch_passed = 0
+                  loaded = [
+                      item for item in provider["proxies"]
+                      if isinstance(item, dict) and item.get("name") in original_by_tag
+                  ]
+                  if len(loaded) == len(segment):
+                      loaded_total += len(loaded)
+                      print(f"{label}: loaded {len(loaded)}/{len(segment)}; testing")
                       with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
                           futures = [pool.submit(test_proxy, proxy) for proxy in loaded]
                           for future in concurrent.futures.as_completed(futures):
                               result = future.result()
                               if result:
-                                  name, delay = result
-                                  passed.add(name)
-                                  batch_passed += 1
+                                  passed.add(result[0])
                       tested_total += len(loaded)
-                      print(
-                          f"Batch {batch_index}: successful HTTP 204 delay tests="
-                          f"{batch_passed}/{len(loaded)}"
-                      )
-                  finally:
-                      process.terminate()
-                      try:
-                          process.wait(timeout=10)
-                      except subprocess.TimeoutExpired:
-                          process.kill()
-                          process.wait(timeout=10)
+                      return
 
-          # Reconstruct original order using the global numeric tag assigned before batching.
-          available_lines = []
-          for index, original in enumerate(links, start=1):
-              if f"LC{index:08d}" in passed:
-                  available_lines.append(original)
+              finally:
+                  stop_process(process)
 
+              # Mihomo's file provider rejects an entire provider when even one URI is malformed.
+              # Split the segment until valid subsets load; isolate and count bad single entries.
+              if len(segment) == 1:
+                  skipped_total += 1
+                  reason = log_path.read_text(encoding="utf-8", errors="replace")[-1200:]
+                  print(f"{label}: skipped one node rejected by Mihomo; {reason}")
+                  return
+
+              midpoint = len(segment) // 2
+              print(
+                  f"{label}: only {len(loaded)}/{len(segment)} loaded; "
+                  f"bisecting to isolate malformed/unsupported entries"
+              )
+              run_segment(segment[:midpoint], first_global_index, label + "a")
+              run_segment(segment[midpoint:], first_global_index + midpoint, label + "b")
+
+          for batch_number, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
+              batch = links[offset:offset + BATCH_SIZE]
+              run_segment(batch, offset + 1, f"batch-{batch_number:03d}")
+
+          available_lines = [
+              original for index, original in enumerate(links, start=1)
+              if f"LC{index:08d}" in passed
+          ]
           if not available_lines:
-              raise SystemExit("Mihomo measured no node with a positive HTTP 204 delay; refusing to publish")
+              raise SystemExit(
+                  "Mihomo measured no node with a positive HTTP 204 delay; refusing to publish"
+              )
+
           plain = "\n".join(available_lines) + "\n"
           (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
           encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
           (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
+          stats = {
+              "input": len(links),
+              "loaded_by_mihomo": loaded_total,
+              "tested": tested_total,
+              "passed_positive_delay": len(available_lines),
+              "not_loaded_or_unsupported": len(links) - loaded_total,
+              "isolated_rejected_entries": skipped_total,
+              "mihomo_processes": process_count,
+              "test_url": TEST_URL,
+              "timeout_ms": TIMEOUT_MS,
+              "concurrency": CONCURRENCY,
+              "initial_batch_size": BATCH_SIZE,
+              "provider_recovery": "recursive_bisection",
+          }
           (WORK / "mihomo_stats.json").write_text(
-              json.dumps({
-                  "input": len(links),
-                  "loaded_by_mihomo": loaded_total,
-                  "tested": tested_total,
-                  "passed_positive_delay": len(available_lines),
-                  "not_loaded_or_unsupported": len(links) - loaded_total,
-                  "test_url": TEST_URL,
-                  "timeout_ms": TIMEOUT_MS,
-                  "concurrency": CONCURRENCY,
-                  "batch_size": BATCH_SIZE,
-              }, ensure_ascii=False, indent=2),
-              encoding="utf-8",
+              json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
           )
           with open(os.environ["RUNNER_TEMP"] + "/large_nodes_available_base64.txt", "w", encoding="ascii") as output:
               output.write(encoded)
@@ -349,11 +361,7 @@ jobs:
               output.write(f"tested={tested_total}\n")
               output.write(f"passed={len(available_lines)}\n")
               output.write(f"unsupported={len(links) - loaded_total}\n")
-          print(
-              f"Mihomo complete: input={len(links)}, loaded={loaded_total}, "
-              f"tested={tested_total}, passed={len(available_lines)}, "
-              f"not-loaded/unsupported={len(links) - loaded_total}"
-          )
+          print("Mihomo complete: " + json.dumps(stats, ensure_ascii=False))
           PY
 
       - name: Publish Base64 subscription
