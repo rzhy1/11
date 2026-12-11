@@ -206,7 +206,7 @@ jobs:
               query = urllib.parse.urlencode({
                   "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
               })
-              endpoint = API + "/proxies/" + urllib.parse.quote(name, safe="") + "/delay?" + query
+              endpoint = API + "/providers/proxies/large/" + urllib.parse.quote(name, safe="") + "/healthcheck?" + query
               reason = None
               try:
                   result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
