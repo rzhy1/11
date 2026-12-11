@@ -203,7 +203,7 @@ jobs:
                   original for index, original in enumerate(links, start=1)
                   if f"LC{index:08d}" in passed
               ]
-              plain = "\\n".join(available_lines) + ("\\n" if available_lines else "")
+              plain = "\n".join(available_lines) + ("\n" if available_lines else "")
               (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
               encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
               (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
