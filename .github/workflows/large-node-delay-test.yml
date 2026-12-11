@@ -173,7 +173,7 @@ jobs:
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
-          CONCURRENCY = 100
+          CONCURRENCY = 500
           VALIDATION_ONLY = False
           VALIDATION_LIMIT = 1000
 
