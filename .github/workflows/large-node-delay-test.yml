@@ -410,6 +410,18 @@ jobs:
                           # One malformed plugin can make Mihomo reject the whole
                           # provider, so normalize known plugin defaults here.
                           if proxy.get("type") == "vless":
+                              # Mihomo 1.19.34 cannot safely load malformed or unsupported
+                              # VLESS encryption extensions from public aggregators. A single
+                              # invalid ML-KEM polynomial aborts the entire file provider.
+                              # Keep standard VLESS "none"; quarantine other non-empty values.
+                              encryption = proxy.get("encryption")
+                              if encryption not in (None, "", "none", "NONE"):
+                                  print(
+                                      f"[节点隔离] {name}: unsupported VLESS encryption "
+                                      f"{str(encryption)[:100]!r}",
+                                      flush=True,
+                                  )
+                                  continue
                               # Some aggregated share links contain garbage appended
                               # directly to encryption=none (for example none=@channel).
                               # Mihomo rejects the entire file provider on that value.
