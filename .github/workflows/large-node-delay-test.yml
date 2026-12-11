@@ -290,9 +290,22 @@ jobs:
                   source.write_text("\n".join(items) + "\n", encoding="utf-8")
                   if source.read_text(encoding="utf-8").count("\n") != len(items):
                       return None, "input file line-count validation failed"
+                  relative_source = source.relative_to(SUBCONVERTER_DIR).as_posix()
+                  local_check = urllib.parse.urlencode({"path": relative_source})
+                  with urllib.request.urlopen(
+                      SUBCONVERTER_API + "/getlocal?" + local_check, timeout=10
+                  ) as local_response:
+                      readable_source = local_response.read().decode("utf-8", errors="replace")
+                  expected_source = source.read_text(encoding="utf-8")
+                  if readable_source != expected_source:
+                      return None, (
+                          "SubConverter /getlocal cannot read the input file correctly; "
+                          f"path={relative_source}, returned={len(readable_source)} chars, "
+                          f"expected={len(expected_source)} chars"
+                      )
                   query = urllib.parse.urlencode({
                       "target": "clash",
-                      "url": source.relative_to(SUBCONVERTER_DIR).as_posix(),
+                      "url": relative_source,
                   })
                   request = urllib.request.Request(
                       SUBCONVERTER_API + "/sub?" + query,
@@ -580,6 +593,7 @@ jobs:
             work/large-node-test/merged_nodes.txt
             work/large-node-test/available_nodes.txt
             work/large-node-test/mihomo_stats.json
+            work/large-node-test/subconverter.log
             work/large-node-test/mihomo-batch-*/mihomo.log
           if-no-files-found: ignore
           retention-days: 2
