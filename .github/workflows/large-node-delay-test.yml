@@ -299,6 +299,8 @@ jobs:
                           f"当前并发 {CONCURRENCY}",
                           flush=True,
                       )
+                      segment_started = time.monotonic()
+                      last_report = segment_started
                       with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
                           futures = [pool.submit(test_proxy, proxy) for proxy in loaded]
                           segment_completed = 0
@@ -308,14 +310,26 @@ jobs:
                                   passed.add(result[0])
                               tested_total += 1
                               segment_completed += 1
-                              if segment_completed % 100 == 0 or segment_completed == len(loaded):
+                              now = time.monotonic()
+                              if (
+                                  segment_completed % 50 == 0
+                                  or segment_completed == len(loaded)
+                                  or now - last_report >= 10
+                              ):
+                                  elapsed = max(now - segment_started, 0.001)
+                                  rate = segment_completed / elapsed
+                                  remaining = max(len(links) - tested_total, 0)
+                                  eta = int(remaining / rate) if rate > 0 else 0
                                   print(
                                       f"[测速进度] 已测试 {tested_total}/{len(links)}，"
-                                      f"剩余 {len(links) - tested_total}；"
+                                      f"剩余 {remaining}；"
                                       f"本批 {segment_completed}/{len(loaded)}，"
-                                      f"可用节点 {len(passed)}",
+                                      f"可用节点 {len(passed)}；"
+                                      f"速度 {rate:.1f} 节点/秒；"
+                                      f"预计剩余约 {eta} 秒",
                                       flush=True,
                                   )
+                                  last_report = now
                       return
 
               finally:
