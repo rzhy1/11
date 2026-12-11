@@ -154,6 +154,9 @@ jobs:
           import atexit
           import base64
           import concurrent.futures
+          import collections
+          import threading
+          import urllib.error
           import json
           import os
           import subprocess
@@ -186,6 +189,9 @@ jobs:
 
           passed = set()
           loaded_total = tested_total = unsupported_total = process_count = 0
+          delay_failure_counts = collections.Counter()
+          delay_failure_samples = []
+          delay_failure_lock = threading.Lock()
           started_all = time.monotonic()
 
           def api_json(url, timeout=4):
@@ -201,13 +207,30 @@ jobs:
                   "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
               })
               endpoint = API + "/proxies/" + urllib.parse.quote(name, safe="") + "/delay?" + query
+              reason = None
               try:
                   result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
                   delay = result.get("delay") if isinstance(result, dict) else None
                   if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
                       return name, delay
-              except Exception:
-                  pass
+                  reason = (
+                      "missing_or_nonpositive_delay:" + json.dumps(result, ensure_ascii=False)[:350]
+                      if isinstance(result, dict) else "unexpected_response:" + repr(result)[:350]
+                  )
+              except urllib.error.HTTPError as exc:
+                  try:
+                      body = exc.read().decode("utf-8", errors="replace")[:350]
+                  except Exception:
+                      body = ""
+                  reason = f"http_{exc.code}:{body}"
+              except urllib.error.URLError as exc:
+                  reason = "url_error:" + repr(exc.reason)[:250]
+              except Exception as exc:
+                  reason = type(exc).__name__ + ":" + str(exc)[:250]
+              with delay_failure_lock:
+                  delay_failure_counts[reason.split(":", 1)[0]] += 1
+                  if len(delay_failure_samples) < 12:
+                      delay_failure_samples.append(reason)
               return None
 
           def stop_process(process):
@@ -492,6 +515,8 @@ jobs:
                   "batch_size": BATCH_SIZE,
                   "parser": "SubConverter",
                   "delay_engine": "Mihomo",
+                  "delay_failure_counts": dict(delay_failure_counts),
+                  "delay_failure_samples": delay_failure_samples,
               }
               (WORK / "mihomo_stats.json").write_text(
                   json.dumps(validation_stats, ensure_ascii=False, indent=2),
@@ -503,6 +528,8 @@ jobs:
                   output.write(f"tested={tested_total}\n")
                   output.write(f"passed={len(passed)}\n")
                   output.write(f"unsupported={unsupported_total}\n")
+              print("[延迟失败分类] " + json.dumps(dict(delay_failure_counts), ensure_ascii=False), flush=True)
+              print("[延迟失败样本] " + json.dumps(delay_failure_samples, ensure_ascii=False), flush=True)
               print("[真实集成验证完成] " + json.dumps(validation_stats, ensure_ascii=False), flush=True)
               raise SystemExit(0)
 
