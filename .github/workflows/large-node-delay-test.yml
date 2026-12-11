@@ -36,6 +36,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64
+          import html
           import os
           import re
           import urllib.request
@@ -82,11 +83,25 @@ jobs:
                       pass
               links = []
               for line in text.splitlines():
-                  line = line.strip().lstrip("\ufeff")
+                  line = html.unescape(line).strip().lstrip("\ufeff")
                   if not line or line.startswith(("#", ";")):
                       continue
-                  if line.lower().startswith(ALLOWED_SCHEMES):
-                      links.append(line)
+                  if not line.lower().startswith(ALLOWED_SCHEMES):
+                      continue
+                  # Reject malformed SS links that would abort the entire Mihomo provider.
+                  if line.lower().startswith("ss://"):
+                      payload = line[5:].split("#", 1)[0].split("?", 1)[0]
+                      userinfo = payload.rsplit("@", 1)[0] if "@" in payload else payload
+                      decoded = userinfo
+                      if ":" not in decoded:
+                          try:
+                              padded = decoded + "=" * ((-len(decoded)) % 4)
+                              decoded = base64.urlsafe_b64decode(padded).decode("utf-8")
+                          except Exception:
+                              decoded = ""
+                      if ":" not in decoded:
+                          continue
+                  links.append(line)
               if not links:
                   raise RuntimeError(f"{name}: no supported share links found")
               return links
