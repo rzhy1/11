@@ -218,7 +218,7 @@ jobs:
                       process.wait(timeout=8)
 
           def convert_batch(batch, offset, batch_no):
-              """Convert in one fast pass; recursively split only failed/timed-out segments."""
+              """Convert bounded chunks; retry a failed chunk once at half size."""
               tags = {}
               tagged = []
               for local_index, original in enumerate(batch):
@@ -229,72 +229,84 @@ jobs:
 
               converted = []
               converted_tags = set()
-              segment_counter = 0
+              chunk_size = 250
+              normal_timeout = 20
+              fallback_timeout = 10
+              chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
 
-              def convert_segment(items, depth=0):
-                  nonlocal segment_counter
-                  if not items:
-                      return
-                  segment_counter += 1
-                  segment_id = f"{batch_no:04d}-{segment_counter:04d}"
-                  source = WORK / f"source-{segment_id}.txt"
-                  output = WORK / f"converted-{segment_id}.yaml"
-                  source.write_text("\n".join(items) + "\n", encoding="utf-8")
+              def run_conversion(items, label, timeout):
+                  source = WORK / f"source-{batch_no:04d}-{label}.txt"
+                  output = WORK / f"converted-{batch_no:04d}-{label}.yaml"
+                  source.write_text("\\n".join(items) + "\\n", encoding="utf-8")
                   command = [
                       str(SUBCONVERTER), "--no-color", "--target", "clash",
                       "--url", str(source.resolve()), "--output", str(output.resolve()),
                   ]
-                  failure = None
                   try:
                       result = subprocess.run(
                           command, cwd=SUBCONVERTER_DIR, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=180,
+                          encoding="utf-8", errors="replace", timeout=timeout,
                       )
                       if result.returncode != 0:
-                          failure = (result.stderr or result.stdout or
-                                     f"exit code {result.returncode}")[-1200:]
-                      elif not output.is_file() or output.stat().st_size == 0:
-                          failure = "empty conversion output"
-                      else:
-                          document = yaml.safe_load(output.read_text(encoding="utf-8"))
-                          proxies = document.get("proxies") if isinstance(document, dict) else None
-                          if not isinstance(proxies, list):
-                              failure = "output YAML has no proxies list"
-                          else:
-                              accepted = []
-                              for proxy in proxies:
-                                  if not isinstance(proxy, dict):
-                                      continue
-                                  name = proxy.get("name")
-                                  if isinstance(name, str) and name in tags:
-                                      accepted.append(proxy)
-                                      converted_tags.add(name)
-                              converted.extend(accepted)
-                              return
+                          return None, (result.stderr or result.stdout or
+                                        f"exit code {result.returncode}")[-800:]
+                      if not output.is_file() or output.stat().st_size == 0:
+                          return None, "empty conversion output"
+                      document = yaml.safe_load(output.read_text(encoding="utf-8"))
+                      proxies = document.get("proxies") if isinstance(document, dict) else None
+                      if not isinstance(proxies, list):
+                          return None, "output YAML has no proxies list"
+                      accepted = []
+                      for proxy in proxies:
+                          if not isinstance(proxy, dict):
+                              continue
+                          name = proxy.get("name")
+                          if isinstance(name, str) and name in tags:
+                              accepted.append(proxy)
+                      return accepted, None
                   except subprocess.TimeoutExpired:
-                      failure = "conversion timed out after 180 seconds"
+                      return None, f"timeout after {timeout}s"
                   except Exception as exc:
-                      failure = f"{type(exc).__name__}: {exc}"
+                      return None, f"{type(exc).__name__}: {exc}"
 
-                  # A malformed/unsupported URI must not abort the entire 95k-node run.
-                  # Split failed segments until valid neighbours can still be converted.
-                  if len(items) > 1:
+              for chunk_index, begin in enumerate(range(0, len(tagged), chunk_size), start=1):
+                  items = tagged[begin:begin + chunk_size]
+                  label = f"{chunk_index:02d}"
+                  accepted, failure = run_conversion(items, label, normal_timeout)
+                  if accepted is not None:
+                      converted.extend(accepted)
+                      converted_tags.update(p["name"] for p in accepted)
+                  else:
+                      # One bounded fallback only: two half-size conversions, no recursion.
                       middle = len(items) // 2
                       print(
-                          f"[转换隔离] 批次 {batch_no}，片段 {len(items)} 条失败（{failure}），"
-                          f"拆分为 {middle}+{len(items)-middle}",
+                          f"[转换降级] 批次 {batch_no}，分块 {chunk_index}/{chunk_total}，"
+                          f"{len(items)} 条失败（{failure}），仅拆分一次为 "
+                          f"{middle}+{len(items)-middle}",
                           flush=True,
                       )
-                      convert_segment(items[:middle], depth + 1)
-                      convert_segment(items[middle:], depth + 1)
-                  else:
-                      print(
-                          f"[转换跳过] 批次 {batch_no} 单条节点无法转换："
-                          f"{items[0][:180]}；原因：{failure}",
-                          flush=True,
-                      )
+                      for half_index, half in enumerate((items[:middle], items[middle:]), start=1):
+                          if not half:
+                              continue
+                          half_label = f"{label}-{half_index}"
+                          half_accepted, half_failure = run_conversion(
+                              half, half_label, fallback_timeout
+                          )
+                          if half_accepted is not None:
+                              converted.extend(half_accepted)
+                              converted_tags.update(p["name"] for p in half_accepted)
+                          else:
+                              print(
+                                  f"[转换跳过] 批次 {batch_no} 分块 {chunk_index} "
+                                  f"子片段 {len(half)} 条失败（{half_failure}）",
+                                  flush=True,
+                              )
+                  print(
+                      f"[转换进度] 批次 {batch_no}：分块 {chunk_index}/{chunk_total}，"
+                      f"累计转换 {len(converted_tags)}/{len(batch)}",
+                      flush=True,
+                  )
 
-              convert_segment(tagged)
               missing = len(tags) - len(converted_tags)
               print(
                   f"[转换完成] 批次 {batch_no}：输入 {len(batch)}，"
