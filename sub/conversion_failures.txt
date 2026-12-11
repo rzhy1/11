@@ -56,35 +56,39 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[4] Protocol: ss
-Reason: missing_required_field_or_unsupported_option
-TLS diagnostic: missing:no-options
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: 🇯🇵 日本2|@ripaojiedian
-Original YAML proxy (sensitive values redacted; network preserved):
-name: 🇯🇵 日本2|@ripaojiedian
-server: '[REDACTED]'
-port: 5555
-type: ss
-cipher: aes-256-gcm
-password: '[REDACTED]'
-udp: true
-
-========================================================================
-[5] Protocol: vmess
-Reason: vmess_missing_grpc_service_name
-TLS diagnostic: enabled:no-options
+[4] Protocol: vmess
+Reason: vmess_unsupported_network
+TLS diagnostic: disabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | C18811
+Node name: FI 🇫🇮 | @Raydikalx | 3EC3E2
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IR 🇮🇷 | @Raydikalx | C18811
-network: grpc
-port: 5645
+name: FI 🇫🇮 | @Raydikalx | 3EC3E2
+network: xhttp
+port: 40864
 server: '[REDACTED]'
+servername: '[REDACTED]'
+tls: false
+type: vmess
+uuid: '[REDACTED]'
+
+========================================================================
+[5] Protocol: vmess
+Reason: vmess_unsupported_network
+TLS diagnostic: enabled:servername
+Source ID: 48
+Source remarks: ⭐github.com
+Node name: IR 🇮🇷 | @Raydikalx | 088696
+Original YAML proxy (sensitive values redacted; network preserved):
+alterId: 0
+cipher: auto
+name: IR 🇮🇷 | @Raydikalx | 088696
+network: xhttp
+port: 54512
+server: '[REDACTED]'
+servername: '[REDACTED]'
 tls: true
 type: vmess
 uuid: '[REDACTED]'
