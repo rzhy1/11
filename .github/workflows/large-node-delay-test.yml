@@ -278,7 +278,7 @@ jobs:
 
               converted = []
               converted_tags = set()
-              chunk_size = 125
+              chunk_size = 25  # 避免 125 条直链拼接后触发 HTTP 414
               normal_timeout = 60
               chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
 
