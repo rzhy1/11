@@ -474,7 +474,7 @@ jobs:
               print("[SubConverter 预检] 仅转换首批 125 条，不启动 Mihomo，不进入 9 万节点测速。", flush=True)
               preflight_proxies, preflight_tags = convert_batch(links[:125], 0, 1)
               print(
-                  f"[SubConverter 预检结果] 输入 {min(125, len(links)} 条，"
+                  f"[SubConverter 预检结果] 输入 {min(125, len(links))} 条，"
                   f"成功转换 {len(preflight_proxies)} 条，未转换 "
                   f"{min(125, len(links)) - len(preflight_proxies)} 条",
                   flush=True,
