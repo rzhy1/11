@@ -117,11 +117,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          CONFIG_FILE="utils/litespeedtest/config.json"
+          CONFIG_BACKUP="$(mktemp "$RUNNER_TEMP/litespeedtest-config.XXXXXX")"
+          cp "$CONFIG_FILE" "$CONFIG_BACKUP"
+
+          restore_config() {
+            if [[ -f "$CONFIG_BACKUP" ]]; then
+              cp "$CONFIG_BACKUP" "$CONFIG_FILE"
+              rm -f "$CONFIG_BACKUP"
+            fi
+          }
+          trap restore_config EXIT
+          trap 'restore_config; exit 1' INT TERM
+
           chmod +x utils/litespeedtest/lite-linux-amd64
           python3 utils/litespeedtest/speedtest.py \
             --subscription "$GITHUB_WORKSPACE/work/large-node-test/merged_nodes.txt" \
             --range -1 \
             --path "$GITHUB_WORKSPACE/work/large-node-test/available_base64.txt"
+
+          # speedtest.py rewrites config.json; restore it before any later Git operation.
+          restore_config
+          trap - EXIT INT TERM
+          git diff --exit-code -- "$CONFIG_FILE"
+
 
           python3 - <<'PY'
           import base64
