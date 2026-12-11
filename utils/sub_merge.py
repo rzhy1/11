@@ -143,7 +143,7 @@ class merge:
         )
         expected_directory_url = (
             "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/"
-            "contents/output/all-verified?ref=main"
+            "contents/output/all-verified?ref=main&per_page=100"
         )
         if directory_url != expected_directory_url:
             raise ValueError("Unexpected Au1rxx all-verified directory URL.")
