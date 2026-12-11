@@ -360,8 +360,28 @@ jobs:
                           if not isinstance(proxy, dict):
                               continue
                           name = proxy.get("name")
-                          if isinstance(name, str) and name in tags:
-                              accepted.append(proxy)
+                          if not (isinstance(name, str) and name in tags):
+                              continue
+
+                          # SubConverter may emit incomplete SS plugin options.
+                          # One malformed plugin can make Mihomo reject the whole
+                          # provider, so normalize known plugin defaults here.
+                          if proxy.get("type") == "ss":
+                              plugin = str(proxy.get("plugin") or "").lower()
+                              plugin_opts = proxy.get("plugin-opts")
+                              if not isinstance(plugin_opts, dict):
+                                  plugin_opts = {}
+                                  proxy["plugin-opts"] = plugin_opts
+                              if plugin in ("v2ray-plugin", "v2ray"):
+                                  if plugin_opts.get("mode") not in ("websocket", "quic"):
+                                      plugin_opts["mode"] = "websocket"
+                              elif plugin in ("obfs", "simple-obfs"):
+                                  if plugin_opts.get("mode") not in ("http", "tls"):
+                                      # Missing obfs mode must not invalidate all
+                                      # otherwise valid nodes in this provider.
+                                      proxy.pop("plugin", None)
+                                      proxy.pop("plugin-opts", None)
+                          accepted.append(proxy)
                       return accepted, None
                   except TimeoutError:
                       return None, f"HTTP request timeout after {timeout}s"
