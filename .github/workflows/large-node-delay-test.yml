@@ -198,7 +198,7 @@ jobs:
 
           for batch_index, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
               batch = links[offset:offset + BATCH_SIZE]
-              batch_dir = WORK / f"mihomo-batch-{batch_index:03d}"
+              batch_dir = (WORK / f"mihomo-batch-{batch_index:03d}").resolve()
               batch_dir.mkdir(parents=True, exist_ok=True)
               original_by_tag = {}
               tagged_lines = []
