@@ -107,36 +107,239 @@ class merge:
             if item.get('type') != 'clash_meta_newly_discovered_txt'
         ]
 
-        # Clash Profile 只作为 Provider 来源索引，不作为普通节点订阅解析。
+        # ID 49 dynamically discovers all sing-box shards from the upstream manifest
+        # and GitHub all-verified directory listing.
         expanded_list = []
         for item in source_list:
-            if item.get('type') != 'clash_profile':
+            if item.get('type') != 'singbox_json':
                 expanded_list.append(item)
                 continue
-
-            raw_providers = item.get('providers')
-            if raw_providers is None:
-                providers = []
-            elif not isinstance(raw_providers, list):
-                print(f"Warning: Clash Profile [ID: {item.get('id')}] has non-list providers; skipping.")
-                continue
-            else:
-                providers = raw_providers
-
-            print(f"Clash Profile [ID: {item.get('id')}] discovered {len(providers)} providers.")
-            for provider in providers:
-                if not isinstance(provider, dict) or not provider.get('url'):
-                    continue
-                expanded_item = {
-                    'id': item.get('id'),
-                    'remarks': f"{item.get('remarks', 'Clash Profile')} / {provider.get('name', 'Provider')}",
-                    'url': provider['url'],
-                    'enabled': True,
-                    '_provider': provider
-                }
-                expanded_list.append(expanded_item)
-
+            try:
+                shards = self._expand_singbox_json_source(item)
+                expanded_list.extend(shards)
+                print(
+                    f"Sing-box source [ID: {item.get('id')}] discovered "
+                    f"{len(shards)} all-verified JSON shards."
+                )
+            except Exception as exc:
+                print(f"Sing-box source [ID: {item.get('id')}] discovery failed: {exc}")
         return expanded_list
+
+    @staticmethod
+    def _expand_singbox_json_source(item):
+        """Read Au1rxx manifest and enumerate every all-verified sing-box JSON shard."""
+        if not isinstance(item, dict):
+            raise ValueError("Sing-box source configuration must be an object.")
+        manifest_url = item.get('url')
+        expected_manifest_url = (
+            "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/manifest.json"
+        )
+        if manifest_url != expected_manifest_url:
+            raise ValueError("Unexpected Au1rxx manifest URL.")
+        directory_url = item.get('directory_url') or (
+            "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/"
+            "contents/output/all-verified?ref=main"
+        )
+        expected_directory_url = (
+            "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/"
+            "contents/output/all-verified?ref=main"
+        )
+        if directory_url != expected_directory_url:
+            raise ValueError("Unexpected Au1rxx all-verified directory URL.")
+
+        manifest_response = requests.get(
+            manifest_url, timeout=(5, 20),
+            headers={"User-Agent": "rzhy1-11-singbox-discovery/1.0"},
+        )
+        try:
+            manifest_response.raise_for_status()
+            manifest_bytes = getattr(manifest_response, "content", b"")
+            if not isinstance(manifest_bytes, bytes) or not manifest_bytes or len(manifest_bytes) > 2 * 1024 * 1024:
+                raise ValueError("Au1rxx manifest is empty or exceeds 2 MiB.")
+            manifest = json.loads(manifest_bytes.decode("utf-8-sig"))
+        finally:
+            close = getattr(manifest_response, "close", None)
+            if callable(close):
+                close()
+
+        collections = manifest.get("collections") if isinstance(manifest, dict) else None
+        expected_count = collections.get("all-verified") if isinstance(collections, dict) else None
+        if isinstance(expected_count, bool) or not isinstance(expected_count, int) or expected_count < 1:
+            raise ValueError("Au1rxx manifest has no valid collections.all-verified count.")
+
+        listing_response = requests.get(
+            directory_url, timeout=(5, 20),
+            headers={"User-Agent": "rzhy1-11-singbox-discovery/1.0",
+                     "Accept": "application/vnd.github+json"},
+        )
+        try:
+            listing_response.raise_for_status()
+            listing_bytes = getattr(listing_response, "content", b"")
+            if not isinstance(listing_bytes, bytes) or not listing_bytes or len(listing_bytes) > 2 * 1024 * 1024:
+                raise ValueError("Au1rxx all-verified directory listing is empty or exceeds 2 MiB.")
+            listing = json.loads(listing_bytes.decode("utf-8-sig"))
+        finally:
+            close = getattr(listing_response, "close", None)
+            if callable(close):
+                close()
+
+        if not isinstance(listing, list):
+            raise ValueError("Au1rxx all-verified directory listing must be an array.")
+        expected_prefix = (
+            "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/"
+            "main/output/all-verified/"
+        )
+        shards = []
+        for entry in listing:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if not isinstance(name, str) or not re.fullmatch(r"singbox-\d+\.json", name):
+                continue
+            download_url = entry.get("download_url")
+            if not isinstance(download_url, str) or not download_url.startswith(expected_prefix):
+                raise ValueError(f"Untrusted sing-box shard URL for {name}.")
+            shards.append({
+                "id": item.get("id"),
+                "remarks": f"{item.get('remarks', 'Au1rxx All Verified Sing-box')} / {name}",
+                "url": download_url,
+                "enabled": True,
+                "type": "singbox_json",
+                "_singbox_expected_count": expected_count,
+                "_singbox_manifest_generated_at": manifest.get("generated_at"),
+            })
+        shards.sort(key=lambda shard: shard["url"])
+        if not shards:
+            raise ValueError("No singbox-NNNN.json shards found in all-verified.")
+        return shards
+
+    @staticmethod
+    def _singbox_json_to_clash_proxies(payload):
+        """Map sing-box outbounds/endpoints to the existing Clash-to-share-link adapter."""
+        if not isinstance(payload, dict):
+            raise ValueError("Sing-box JSON root must be an object.")
+        outbounds = payload.get("outbounds")
+        endpoints = payload.get("endpoints", [])
+        if not isinstance(outbounds, list) or not isinstance(endpoints, list):
+            raise ValueError("Sing-box JSON outbounds/endpoints must be arrays.")
+
+        proxies = []
+        ignored_types = {}
+        candidate_count = 0
+
+        def tls_fields(node, proxy):
+            tls = node.get("tls") or {}
+            if not isinstance(tls, dict):
+                raise ValueError("Sing-box TLS options must be an object.")
+            proxy["tls"] = bool(tls.get("enabled", False))
+            if tls.get("server_name"):
+                proxy["servername"] = tls["server_name"]
+                proxy["sni"] = tls["server_name"]
+            if tls.get("insecure"):
+                proxy["skip-cert-verify"] = True
+            if tls.get("alpn"):
+                proxy["alpn"] = tls["alpn"]
+            utls = tls.get("utls") or {}
+            if isinstance(utls, dict) and utls.get("enabled") and utls.get("fingerprint"):
+                proxy["client-fingerprint"] = utls["fingerprint"]
+            reality = tls.get("reality") or {}
+            if isinstance(reality, dict) and reality.get("enabled"):
+                proxy["reality-opts"] = {
+                    key: reality[value]
+                    for key, value in (("public-key", "public_key"), ("short-id", "short_id"))
+                    if reality.get(value)
+                }
+
+        def transport_fields(node, proxy):
+            transport = node.get("transport")
+            if transport is None:
+                return
+            if not isinstance(transport, dict):
+                raise ValueError("Sing-box transport must be an object.")
+            network = str(transport.get("type") or "").lower()
+            proxy["network"] = network
+            if network == "ws":
+                headers = transport.get("headers") or {}
+                if not isinstance(headers, dict):
+                    raise ValueError("Sing-box WebSocket headers must be an object.")
+                proxy["ws-opts"] = {
+                    "path": transport.get("path") or "/",
+                    "headers": headers,
+                }
+            elif network == "grpc":
+                proxy["grpc-opts"] = {
+                    "grpc-service-name": transport.get("service_name") or ""
+                }
+
+        supported = {"shadowsocks", "vless", "vmess", "trojan", "hysteria2"}
+        ignored_groups = {"selector", "urltest", "direct", "block", "dns"}
+        for node in outbounds:
+            if not isinstance(node, dict):
+                ignored_types["invalid_outbound"] = ignored_types.get("invalid_outbound", 0) + 1
+                continue
+            protocol = str(node.get("type") or "").lower()
+            if protocol in ignored_groups:
+                continue
+            if protocol not in supported:
+                ignored_types[protocol or "missing_type"] = ignored_types.get(protocol or "missing_type", 0) + 1
+                continue
+            candidate_count += 1
+            proxy = {
+                "type": "ss" if protocol == "shadowsocks" else protocol,
+                "name": str(node.get("tag") or f"{protocol}-{candidate_count}"),
+                "server": node.get("server"),
+                "port": node.get("server_port"),
+            }
+            if protocol == "shadowsocks":
+                proxy.update({"cipher": node.get("method"), "password": node.get("password")})
+            elif protocol == "vless":
+                proxy.update({"uuid": node.get("uuid"), "flow": node.get("flow") or ""})
+                tls_fields(node, proxy)
+                transport_fields(node, proxy)
+            elif protocol == "vmess":
+                proxy.update({
+                    "uuid": node.get("uuid"),
+                    "alterId": node.get("alter_id", 0),
+                    "cipher": node.get("security") or "auto",
+                })
+                tls_fields(node, proxy)
+                transport_fields(node, proxy)
+            elif protocol == "trojan":
+                proxy["password"] = node.get("password")
+                tls_fields(node, proxy)
+                transport_fields(node, proxy)
+            elif protocol == "hysteria2":
+                proxy["password"] = node.get("password")
+                tls_fields(node, proxy)
+            proxies.append(proxy)
+
+        for endpoint in endpoints:
+            if not isinstance(endpoint, dict):
+                ignored_types["invalid_endpoint"] = ignored_types.get("invalid_endpoint", 0) + 1
+                continue
+            protocol = str(endpoint.get("type") or "").lower()
+            if protocol != "wireguard":
+                ignored_types[protocol or "missing_endpoint_type"] = ignored_types.get(protocol or "missing_endpoint_type", 0) + 1
+                continue
+            candidate_count += 1
+            peers = endpoint.get("peers")
+            peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
+            proxies.append({
+                "type": "wireguard",
+                "name": str(endpoint.get("tag") or f"wireguard-{candidate_count}"),
+                "private-key": endpoint.get("private_key"),
+                "ip": endpoint.get("address"),
+                "peers": [{
+                    "server": peer.get("address"),
+                    "port": peer.get("port"),
+                    "public-key": peer.get("public_key"),
+                    "allowed-ips": peer.get("allowed_ips"),
+                    "pre-shared-key": peer.get("pre_shared_key"),
+                }],
+            })
+        if candidate_count < 1:
+            raise ValueError("Sing-box JSON contains no supported proxy outbounds or WireGuard endpoints.")
+        return proxies, ignored_types, candidate_count
 
     @staticmethod
     def _expand_clash_meta_newly_discovered_txt(item):
@@ -2595,96 +2798,6 @@ class merge:
         return state + ':' + '+'.join(present)
 
     @staticmethod
-    def _provider_headers(provider):
-        raw = provider.get('header') or {}
-        if not isinstance(raw, dict):
-            return {}
-        headers = {}
-        for key, value in raw.items():
-            if isinstance(value, list):
-                value = value[0] if value else ''
-            if value is not None and str(value):
-                headers[str(key)] = str(value)
-        return headers
-
-    def _provider_name_matches(self, pattern, name):
-        if not pattern:
-            return True
-        try:
-            return re.search(str(pattern), name) is not None
-        except re.error as exc:
-            warned = getattr(self, '_warned_invalid_filters', None)
-            pattern_key = str(pattern)
-            if warned is None or pattern_key not in warned:
-                print(f"  -> Invalid Provider filter '{pattern_key}' (ignored): {exc}")
-                if warned is not None:
-                    warned.add(pattern_key)
-            return None
-
-    def _provider_proxy_allowed(self, proxy, provider):
-        """按 Provider 的名称、协议包含/排除规则判断节点是否保留；无效正则忽略该规则，避免误删节点。"""
-        name = str(proxy.get('name') or '')
-        proxy_type = str(proxy.get('type') or '').lower()
-
-        exclude_types = provider.get('exclude_type') or []
-        if isinstance(exclude_types, (list, tuple, set)):
-            if proxy_type in {str(item).lower() for item in exclude_types}:
-                return False
-        elif exclude_types:
-            matched = self._provider_name_matches(exclude_types, proxy_type)
-            if matched is True:
-                return False
-
-        include_filter = provider.get('filter')
-        if include_filter:
-            matched = self._provider_name_matches(include_filter, name)
-            if matched is False:
-                return False
-
-        exclude_filter = provider.get('exclude_filter')
-        if exclude_filter:
-            matched = self._provider_name_matches(exclude_filter, name)
-            if matched is True:
-                return False
-        return True
-
-    @staticmethod
-    def _provider_node_name(name, provider):
-        """先执行正则改名，再添加前后缀，避免前缀破坏 ^ 锚点规则。"""
-        result = str(name or '')
-        rules = provider.get('proxy_name') or {}
-
-        def replacement_text(value):
-            return re.sub(
-                r'\$(\d+)',
-                lambda match: r'\g<' + match.group(1) + '>',
-                str(value)
-            )
-
-        if isinstance(rules, list):
-            for rule in rules:
-                if not isinstance(rule, dict) or 'pattern' not in rule:
-                    continue
-                try:
-                    result = re.sub(
-                        str(rule.get('pattern', '')),
-                        replacement_text(rule.get('target', '')),
-                        result
-                    )
-                except re.error as exc:
-                    print(f"  -> Invalid Provider proxy-name rule ignored: {exc}")
-        elif isinstance(rules, dict):
-            for pattern, target in rules.items():
-                try:
-                    result = re.sub(str(pattern), replacement_text(target), result)
-                except re.error as exc:
-                    print(f"  -> Invalid Provider proxy-name rule ignored: {exc}")
-
-        prefix = str(provider.get('additional_prefix') or '')
-        suffix = str(provider.get('additional_suffix') or '')
-        return prefix + result + suffix
-
-    @staticmethod
     def _build_session():
         session = requests.Session()
         retry = Retry(
@@ -2730,6 +2843,8 @@ class merge:
         vless_unsupported_networks = {}
         malformed_network_details = {}
         conversion_failure_details = []
+        singbox_expected_counts = {}
+        singbox_actual_counts = {}
 
         session = self._build_session()
         try:
@@ -2740,8 +2855,6 @@ class merge:
                 print(f"Processing [ID: {item_id}] {item_remarks} from {item_url}")
                 try:
                     request_headers = dict(headers)
-                    provider_meta = item.get('_provider') or {}
-                    request_headers.update(self._provider_headers(provider_meta))
 
                     request_config = item.get('request') or {}
                     if not isinstance(request_config, dict):
@@ -2824,22 +2937,39 @@ class merge:
 
                     yaml_parsed = False
                     try:
-                        data = yaml.safe_load(plain_text)
+                        if item.get('type') == 'singbox_json':
+                            singbox_payload = json.loads(plain_text)
+                            singbox_proxies, ignored_singbox_types, candidate_count = (
+                                self._singbox_json_to_clash_proxies(singbox_payload)
+                            )
+                            data = {'proxies': singbox_proxies}
+                            singbox_actual_counts[item_id] = (
+                                singbox_actual_counts.get(item_id, 0) + candidate_count
+                            )
+                            singbox_expected_counts[item_id] = item.get('_singbox_expected_count')
+                            if ignored_singbox_types:
+                                print(
+                                    "  -> Ignored sing-box non-node/unsupported entries: "
+                                    + ", ".join(
+                                        f"{kind}={count}"
+                                        for kind, count in sorted(ignored_singbox_types.items())
+                                    )
+                                )
+                            print(
+                                f"  -> Sing-box adapter found {candidate_count} supported "
+                                "outbounds/endpoints."
+                            )
+                        else:
+                            data = yaml.safe_load(plain_text)
                         if isinstance(data, dict) and isinstance(data.get('proxies'), list):
                             print("  -> Content parsed as YAML, converting proxies...")
                             yaml_parsed = True
-                            provider_meta = item.get('_provider') or {}
                             for proxy_dict in data['proxies']:
                                 if not isinstance(proxy_dict, dict):
                                     continue
 
                                 proxy_data = dict(proxy_dict)
                                 proxy_type = str(proxy_data.get('type') or '').lower()
-                                if not self._provider_proxy_allowed(proxy_data, provider_meta):
-                                    continue
-                                proxy_data['name'] = self._provider_node_name(
-                                    proxy_data.get('name'), provider_meta
-                                )
                                 share_link = self.clash_to_share_link(proxy_data)
                                 if share_link:
                                     expected_schemes = {
@@ -2958,6 +3088,20 @@ class merge:
             close = getattr(session, 'close', None)
             if callable(close):
                 close()
+
+        for source_id, expected_count in sorted(singbox_expected_counts.items()):
+            actual_count = singbox_actual_counts.get(source_id, 0)
+            if isinstance(expected_count, int) and actual_count != expected_count:
+                print(
+                    f"WARNING: Au1rxx manifest count mismatch for ID{source_id}: "
+                    f"manifest={expected_count}, parsed={actual_count}. "
+                    "Check for missing shards or unsupported upstream node types."
+                )
+            else:
+                print(
+                    f"Au1rxx manifest count verified for ID{source_id}: "
+                    f"{actual_count} all-verified nodes."
+                )
 
         failure_report_path = os.path.join(self.merge_dir, 'conversion_failures.txt')
         if conversion_failure_details:
