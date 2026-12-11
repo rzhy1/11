@@ -174,11 +174,11 @@ jobs:
           API = "http://127.0.0.1:19091"
           SUBCONVERTER_API = "http://127.0.0.1:19092"
           VALIDATION_ONLY = True  # 首轮真实集成验证：只测速前 1000 条，不发布部分结果
-          VALIDATION_LIMIT = 50
+          VALIDATION_LIMIT = 1000
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 1000
-          CONCURRENCY = 1
+          CONCURRENCY = 25
 
           links = [
               line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
@@ -190,6 +190,8 @@ jobs:
           passed = set()
           loaded_total = tested_total = unsupported_total = process_count = 0
           delay_failure_counts = collections.Counter()
+          delay_failure_by_type = collections.Counter()
+          delay_success_by_type = collections.Counter()
           delay_failure_samples = []
           delay_failure_lock = threading.Lock()
           started_all = time.monotonic()
@@ -216,6 +218,8 @@ jobs:
                   result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
                   delay = result.get("delay") if isinstance(result, dict) else None
                   if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
+                      with delay_failure_lock:
+                          delay_success_by_type[proxy.get("type", "unknown")] += 1
                       return name, delay
                   reason = (
                       "missing_or_nonpositive_delay:" + json.dumps(result, ensure_ascii=False)[:350]
@@ -232,7 +236,9 @@ jobs:
               except Exception as exc:
                   reason = type(exc).__name__ + ":" + str(exc)[:250]
               with delay_failure_lock:
-                  delay_failure_counts[reason.split(":", 1)[0]] += 1
+                  failure_kind = reason.split(":", 1)[0]
+                  delay_failure_counts[failure_kind] += 1
+                  delay_failure_by_type[f"{proxy.get(chr(116)+chr(121)+chr(112)+chr(101), chr(117)+chr(110)+chr(107)+chr(110)+chr(111)+chr(119)+chr(110))}|{failure_kind}"] += 1
                   if len(delay_failure_samples) < 12:
                       delay_failure_samples.append(reason)
               return None
@@ -535,6 +541,8 @@ jobs:
                   "parser": "SubConverter",
                   "delay_engine": "Mihomo",
                   "delay_failure_counts": dict(delay_failure_counts),
+                  "delay_failure_by_type": dict(delay_failure_by_type),
+                  "delay_success_by_type": dict(delay_success_by_type),
                   "delay_failure_samples": delay_failure_samples,
               }
               (WORK / "mihomo_stats.json").write_text(
