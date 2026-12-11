@@ -378,6 +378,33 @@ jobs:
                                   proxy["encryption"] = "none"
 
                           if proxy.get("type") == "ss":
+                              # Normalize legacy cipher aliases emitted by public
+                              # aggregators. An unsupported cipher makes Mihomo
+                              # reject the entire file provider, not just this node.
+                              method = str(proxy.get("cipher") or "").lower()
+                              cipher_aliases = {
+                                  "chacha20-poly1305": "chacha20-ietf-poly1305",
+                                  "xchacha20-poly1305": "xchacha20-ietf-poly1305",
+                              }
+                              if method in cipher_aliases:
+                                  proxy["cipher"] = cipher_aliases[method]
+                                  method = proxy["cipher"]
+                              supported_ciphers = {
+                                  "aes-128-gcm", "aes-192-gcm", "aes-256-gcm",
+                                  "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+                                  "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm",
+                                  "2022-blake3-chacha20-poly1305", "none", "plain",
+                                  "aes-128-ctr", "aes-192-ctr", "aes-256-ctr",
+                                  "aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
+                                  "chacha20-ietf", "xchacha20", "rc4-md5",
+                                  "salsa20", "bf-cfb", "cast5-cfb", "des-cfb",
+                              }
+                              if method not in supported_ciphers:
+                                  print(
+                                      f"[节点隔离] 不支持的 SS cipher，跳过 {proxy.get('name')}: {method}",
+                                      flush=True,
+                                  )
+                                  continue
                               plugin = str(proxy.get("plugin") or "").lower()
                               plugin_opts = proxy.get("plugin-opts")
                               if not isinstance(plugin_opts, dict):
@@ -573,6 +600,13 @@ jobs:
                           if isinstance(item, dict) and item.get("name") in tags
                       ]
                   actual_names = {item["name"] for item in actual}
+                  if not actual_names:
+                      detail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+                      raise RuntimeError(
+                          f"Mihomo provider returned zero loaded proxies for batch {batch_no}; "
+                          f"provider_count={len(provider_items)}, runtime_count={len(runtime_items)}; "
+                          f"log={detail}"
+                      )
                   print(
                       "[Mihomo API 诊断] " + json.dumps({
                           "provider_count": len(provider_items),
