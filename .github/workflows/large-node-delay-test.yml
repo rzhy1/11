@@ -498,11 +498,11 @@ jobs:
                   encoding="utf-8",
               )
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("validation_only=true\\n")
-                  output.write(f"loaded={loaded_total}\\n")
-                  output.write(f"tested={tested_total}\\n")
-                  output.write(f"passed={len(passed)}\\n")
-                  output.write(f"unsupported={unsupported_total}\\n")
+                  output.write("validation_only=true\n")
+                  output.write(f"loaded={loaded_total}\n")
+                  output.write(f"tested={tested_total}\n")
+                  output.write(f"passed={len(passed)}\n")
+                  output.write(f"unsupported={unsupported_total}\n")
               print("[真实集成验证完成] " + json.dumps(validation_stats, ensure_ascii=False), flush=True)
               raise SystemExit(0)
 
