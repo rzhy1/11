@@ -283,14 +283,16 @@ jobs:
               chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
 
               def run_conversion(items, label, timeout):
-                  source = WORK / f"source-{batch_no:04d}-{label}.txt"
+                  # SubConverter 的本地文件读取仅允许 base_path 范围内的相对路径。
+                  source = SUBCONVERTER_DIR / "base" / f"source-{batch_no:04d}-{label}.txt"
                   output = WORK / f"converted-{batch_no:04d}-{label}.yaml"
+                  source.parent.mkdir(parents=True, exist_ok=True)
                   source.write_text("\n".join(items) + "\n", encoding="utf-8")
                   if source.read_text(encoding="utf-8").count("\n") != len(items):
                       return None, "input file line-count validation failed"
                   query = urllib.parse.urlencode({
                       "target": "clash",
-                      "url": str(source.resolve()),
+                      "url": source.relative_to(SUBCONVERTER_DIR).as_posix(),
                   })
                   request = urllib.request.Request(
                       SUBCONVERTER_API + "/sub?" + query,
