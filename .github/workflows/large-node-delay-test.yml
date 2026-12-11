@@ -1,10 +1,7 @@
-name: Large Node Merge and True Delay Test
+name: Large Node Merge and Mihomo Delay Test
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - master
   schedule:
     - cron: "30 3 * * *"
 
@@ -17,7 +14,7 @@ concurrency:
 
 jobs:
   merge-and-test:
-    name: Download, deduplicate and test all nodes
+    name: Download, deduplicate and test nodes with Mihomo
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
@@ -47,6 +44,7 @@ jobs:
               "vmess://", "vless://", "ss://", "ssr://", "trojan://",
               "hysteria://", "hysteria2://", "hy2://", "tuic://",
               "socks://", "socks5://", "http://", "https://", "wireguard://",
+              "anytls://", "mieru://", "snell://",
           )
           MAX_BYTES = 128 * 1024 * 1024
           work = Path("work/large-node-test")
@@ -54,10 +52,9 @@ jobs:
 
           def download(name, url):
               request = urllib.request.Request(
-                  url,
-                  headers={"User-Agent": "rzhy1-11-large-node-check/1.0"},
+                  url, headers={"User-Agent": "rzhy1-11-large-node-check/2.0"}
               )
-              with urllib.request.urlopen(request, timeout=45) as response:
+              with urllib.request.urlopen(request, timeout=60) as response:
                   if getattr(response, "status", 200) != 200:
                       raise RuntimeError(f"{name}: HTTP {response.status}")
                   data = response.read(MAX_BYTES + 1)
@@ -70,8 +67,7 @@ jobs:
           def decode_source(raw, name):
               text = raw.decode("utf-8-sig", errors="strict").strip()
               if not any(s in text.lower() for s in ALLOWED_SCHEMES):
-                  compact = re.sub(r"\s+", "", text)
-                  compact = compact.replace("-", "+").replace("_", "/")
+                  compact = re.sub(r"\s+", "", text).replace("-", "+").replace("_", "/")
                   compact += "=" * ((-len(compact)) % 4)
                   try:
                       decoded = base64.b64decode(compact, validate=True).decode("utf-8-sig")
@@ -79,7 +75,6 @@ jobs:
                           text = decoded
                   except (ValueError, UnicodeError):
                       pass
-
               links = []
               for line in text.splitlines():
                   line = line.strip().lstrip("\ufeff")
@@ -106,8 +101,10 @@ jobs:
 
           input_path = work / "merged_nodes.txt"
           input_path.write_text("\n".join(unique) + "\n", encoding="utf-8")
-          input_b64 = base64.b64encode(input_path.read_bytes()).decode("ascii")
-          (work / "merged_nodes_base64.txt").write_text(input_b64, encoding="ascii")
+          (work / "merged_nodes_base64.txt").write_text(
+              base64.b64encode(input_path.read_bytes()).decode("ascii"),
+              encoding="ascii",
+          )
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"source_a={source_counts['morpheusadam']}\n")
@@ -116,96 +113,276 @@ jobs:
           print(f"Total: {len(all_links)}; deduplicated: {len(unique)}")
           PY
 
-      - name: Run real proxy delay test
+      - name: Install pinned Mihomo core
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG_FILE="utils/litespeedtest/config.json"
-          CONFIG_BACKUP="$(mktemp "$RUNNER_TEMP/litespeedtest-config.XXXXXX")"
-          cp "$CONFIG_FILE" "$CONFIG_BACKUP"
+          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-compatible-v1.19.34.gz"
+          curl -fL --retry 3 --retry-delay 2 "$MIHOMO_URL" -o "$RUNNER_TEMP/mihomo.gz"
+          gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
+          chmod +x "$RUNNER_TEMP/mihomo"
+          "$RUNNER_TEMP/mihomo" -v
 
-          restore_config() {
-            if [[ -f "$CONFIG_BACKUP" ]]; then
-              cp "$CONFIG_BACKUP" "$CONFIG_FILE"
-              rm -f "$CONFIG_BACKUP"
-            fi
-          }
-          trap restore_config EXIT
-          trap 'restore_config; exit 1' INT TERM
-
-          chmod +x utils/litespeedtest/lite-linux-amd64
-          python3 utils/litespeedtest/speedtest.py \
-            --subscription "$GITHUB_WORKSPACE/work/large-node-test/merged_nodes.txt" \
-            --range -1 \
-            --path "$GITHUB_WORKSPACE/work/large-node-test/available_base64.txt"
-
-          # speedtest.py rewrites config.json; restore it before any later Git operation.
-          restore_config
-          trap - EXIT INT TERM
-          git diff --exit-code -- "$CONFIG_FILE"
-
-
+      - name: Run real proxy delay tests with Mihomo
+        id: mihomo_test
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 - <<'PY'
           import base64
-          import re
+          import concurrent.futures
+          import json
+          import os
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
           from pathlib import Path
 
-          output = Path("work/large-node-test/available_base64.txt")
-          if not output.exists():
-              raise SystemExit("Speedtest did not produce an output file")
-          encoded = re.sub(r"\s+", "", output.read_text(encoding="utf-8"))
-          if not encoded:
-              raise SystemExit("No nodes passed the real delay test; refusing to replace the last good result")
-          try:
-              decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-          except Exception as exc:
-              raise SystemExit(f"Speedtest output is not valid Base64: {exc}")
-          schemes = ("vmess://", "vless://", "ss://", "ssr://", "trojan://",
-                     "hysteria://", "hysteria2://", "hy2://", "tuic://",
-                     "socks://", "socks5://", "http://", "https://", "wireguard://")
-          valid = [line.strip() for line in decoded.splitlines()
-                   if line.strip().lower().startswith(schemes)]
-          if not valid:
-              raise SystemExit("Speedtest output contains no valid node URI")
-          normalized = base64.b64encode(("\n".join(dict.fromkeys(valid)) + "\n").encode("utf-8")).decode("ascii")
-          output.write_text(normalized, encoding="ascii")
-          Path("work/large-node-test/available_nodes.txt").write_text(
-              "\n".join(dict.fromkeys(valid)) + "\n", encoding="utf-8"
+          INPUT = Path("work/large-node-test/merged_nodes.txt")
+          WORK = Path("work/large-node-test")
+          MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
+          API = "http://127.0.0.1:19091"
+          TEST_URL = "https://www.gstatic.com/generate_204"
+          TIMEOUT_MS = 6000
+          BATCH_SIZE = 5000
+          CONCURRENCY = 160
+          SCHEME_PREFIXES = (
+              "vmess://", "vless://", "ss://", "ssr://", "trojan://",
+              "hysteria://", "hysteria2://", "hy2://", "tuic://",
+              "socks://", "socks5://", "http://", "https://", "wireguard://",
+              "anytls://", "mieru://", "snell://",
           )
-          print(f"Passed real delay test: {len(set(valid))} nodes")
+
+          links = [
+              line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
+              if line.strip().lower().startswith(SCHEME_PREFIXES)
+          ]
+          if not links:
+              raise SystemExit("No supported node links to test")
+
+          passed = set()
+          loaded_total = 0
+          tested_total = 0
+          batch_total = (len(links) + BATCH_SIZE - 1) // BATCH_SIZE
+
+          def api_json(url, timeout=3):
+              request = urllib.request.Request(url, headers={"Accept": "application/json"})
+              with urllib.request.urlopen(request, timeout=timeout) as response:
+                  return json.loads(response.read().decode("utf-8"))
+
+          def test_proxy(proxy):
+              name = proxy.get("name")
+              if not isinstance(name, str) or not name.startswith("LC"):
+                  return None
+              query = urllib.parse.urlencode({
+                  "url": TEST_URL,
+                  "timeout": str(TIMEOUT_MS),
+                  "expected": "204",
+              })
+              endpoint = API + "/proxies/" + urllib.parse.quote(name, safe="") + "/delay?" + query
+              try:
+                  result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
+                  delay = result.get("delay") if isinstance(result, dict) else None
+                  if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
+                      return name, delay
+              except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+                  pass
+              return None
+
+          for batch_index, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
+              batch = links[offset:offset + BATCH_SIZE]
+              batch_dir = WORK / f"mihomo-batch-{batch_index:03d}"
+              batch_dir.mkdir(parents=True, exist_ok=True)
+              original_by_tag = {}
+              tagged_lines = []
+
+              for local_index, original in enumerate(batch, start=offset + 1):
+                  tag = f"LC{local_index:08d}"
+                  # Replace only the temporary test name; retain the exact original URI for output.
+                  uri = original.split("#", 1)[0] + "#" + tag
+                  tagged_lines.append(uri)
+                  original_by_tag[tag] = original
+
+              (batch_dir / "nodes.txt").write_text(
+                  "\n".join(tagged_lines) + "\n", encoding="utf-8"
+              )
+              config = {
+                  "mode": "rule",
+                  "log-level": "error",
+                  "ipv6": False,
+                  "unified-delay": True,
+                  "external-controller": "127.0.0.1:19091",
+                  "proxy-providers": {
+                      "large": {"type": "file", "path": "./nodes.txt"}
+                  },
+                  "proxy-groups": [{
+                      "name": "CHECK",
+                      "type": "select",
+                      "use": ["large"],
+                      "proxies": ["DIRECT"],
+                  }],
+                  "rules": ["MATCH,CHECK"],
+              }
+              config_path = batch_dir / "config.yaml"
+              config_path.write_text(
+                  json.dumps(config, ensure_ascii=False), encoding="utf-8"
+              )
+              log_path = batch_dir / "mihomo.log"
+              with log_path.open("w", encoding="utf-8") as log_file:
+                  process = subprocess.Popen(
+                      [MIHOMO, "-d", str(batch_dir), "-f", str(config_path)],
+                      cwd=batch_dir,
+                      stdout=log_file,
+                      stderr=subprocess.STDOUT,
+                      text=True,
+                  )
+                  try:
+                      provider = None
+                      last_error = None
+                      deadline = time.monotonic() + 90
+                      while time.monotonic() < deadline:
+                          if process.poll() is not None:
+                              raise RuntimeError(
+                                  f"Mihomo exited with {process.returncode}; "
+                                  f"log: {log_path.read_text(encoding='utf-8', errors='replace')[-5000:]}"
+                              )
+                          try:
+                              provider = api_json(API + "/providers/proxies/large")
+                              if isinstance(provider, dict) and isinstance(provider.get("proxies"), list):
+                                  break
+                          except Exception as exc:
+                              last_error = exc
+                          time.sleep(0.5)
+                      if not isinstance(provider, dict) or not isinstance(provider.get("proxies"), list):
+                          raise RuntimeError(f"Mihomo provider API did not become ready: {last_error}")
+
+                      loaded = [
+                          item for item in provider["proxies"]
+                          if isinstance(item, dict) and item.get("name") in original_by_tag
+                      ]
+                      loaded_total += len(loaded)
+                      unsupported = len(batch) - len(loaded)
+                      print(
+                          f"Batch {batch_index}/{batch_total}: input={len(batch)}, "
+                          f"loaded={len(loaded)}, not-loaded={unsupported}"
+                      )
+                      if not loaded:
+                          raise RuntimeError(
+                              f"Mihomo loaded zero nodes in batch {batch_index}; "
+                              f"inspect {log_path}"
+                          )
+
+                      batch_passed = 0
+                      with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+                          futures = [pool.submit(test_proxy, proxy) for proxy in loaded]
+                          for future in concurrent.futures.as_completed(futures):
+                              result = future.result()
+                              if result:
+                                  name, delay = result
+                                  passed.add(name)
+                                  batch_passed += 1
+                      tested_total += len(loaded)
+                      print(
+                          f"Batch {batch_index}: successful HTTP 204 delay tests="
+                          f"{batch_passed}/{len(loaded)}"
+                      )
+                  finally:
+                      process.terminate()
+                      try:
+                          process.wait(timeout=10)
+                      except subprocess.TimeoutExpired:
+                          process.kill()
+                          process.wait(timeout=10)
+
+          available = [
+              original_by_tag
+              for original_by_tag in ()
+          ]
+          # Reconstruct original order using the global numeric tag assigned before batching.
+          available_lines = []
+          for index, original in enumerate(links, start=1):
+              if f"LC{index:08d}" in passed:
+                  available_lines.append(original)
+
+          if not available_lines:
+              raise SystemExit("Mihomo measured no node with a positive HTTP 204 delay; refusing to publish")
+          plain = "\n".join(available_lines) + "\n"
+          (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
+          encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
+          (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
+          (WORK / "mihomo_stats.json").write_text(
+              json.dumps({
+                  "input": len(links),
+                  "loaded_by_mihomo": loaded_total,
+                  "tested": tested_total,
+                  "passed_positive_delay": len(available_lines),
+                  "not_loaded_or_unsupported": len(links) - loaded_total,
+                  "test_url": TEST_URL,
+                  "timeout_ms": TIMEOUT_MS,
+                  "concurrency": CONCURRENCY,
+                  "batch_size": BATCH_SIZE,
+              }, ensure_ascii=False, indent=2),
+              encoding="utf-8",
+          )
+          with open(os.environ["RUNNER_TEMP"] + "/large_nodes_available_base64.txt", "w", encoding="ascii") as output:
+              output.write(encoded)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"loaded={loaded_total}\n")
+              output.write(f"tested={tested_total}\n")
+              output.write(f"passed={len(available_lines)}\n")
+              output.write(f"unsupported={len(links) - loaded_total}\n")
+          print(
+              f"Mihomo complete: input={len(links)}, loaded={loaded_total}, "
+              f"tested={tested_total}, passed={len(available_lines)}, "
+              f"not-loaded/unsupported={len(links) - loaded_total}"
+          )
           PY
 
       - name: Publish Base64 subscription
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p sub
-          cp work/large-node-test/available_base64.txt sub/large_nodes_available_base64.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sub/large_nodes_available_base64.txt
-          if git diff --cached --quiet; then
-            echo "No change in tested available nodes; skipping commit."
-            exit 0
-          fi
-          git commit -m "Update large-source tested nodes"
-          git pull --rebase origin master
-          git push origin HEAD:master
+          OUTPUT="$RUNNER_TEMP/large_nodes_available_base64.txt"
+          test -s "$OUTPUT"
+
+          # Always start from the latest master. This avoids rebase failures caused by
+          # local file-mode changes and safely retries concurrent pushes.
+          for attempt in 1 2 3; do
+            git fetch origin master
+            git reset --hard origin/master
+            mkdir -p sub
+            cp "$OUTPUT" sub/large_nodes_available_base64.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add sub/large_nodes_available_base64.txt
+            if git diff --cached --quiet; then
+              echo "No change in tested available nodes; skipping commit."
+              exit 0
+            fi
+            git commit -m "Update Mihomo-tested large-source nodes"
+            if git push origin HEAD:master; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; refreshing master and retrying."
+          done
+          echo "Unable to publish after 3 attempts."
+          exit 1
 
       - name: Write run summary
         if: always()
         shell: bash
         run: |
           {
-            echo "## Large node merge and delay test"
+            echo "## Large node merge and Mihomo delay test"
             echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
             echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
             echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
-            if [ -f work/large-node-test/available_nodes.txt ]; then
-              echo "- Nodes with measured delay: $(wc -l < work/large-node-test/available_nodes.txt)"
-            else
-              echo "- Nodes with measured delay: unavailable (test did not complete)"
-            fi
+            echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
+            echo "- Tested: ${{ steps.mihomo_test.outputs.tested }}"
+            echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
+            echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
             echo "- Output: sub/large_nodes_available_base64.txt"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -213,9 +390,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: large-node-delay-test
+          name: large-node-mihomo-delay-test
           path: |
             work/large-node-test/merged_nodes.txt
             work/large-node-test/available_nodes.txt
+            work/large-node-test/mihomo_stats.json
+            work/large-node-test/mihomo-batch-*/mihomo.log
           if-no-files-found: ignore
           retention-days: 2
