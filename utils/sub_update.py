@@ -106,7 +106,7 @@ class update:
         parsed = urlparse(url.strip())
         if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname:
             return False, 'unsupported_scheme_or_host'
-remove obsolete provider SSRF bypass        hostname = parsed.hostname.strip().lower()
+        hostname = parsed.hostname.strip().lower()
         if hostname in ('localhost', 'localhost.localdomain') or hostname.endswith('.local'):
             return False, 'disallowed_local_hostname'
 
