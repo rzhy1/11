@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: large-node-delay-test
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   merge-and-test:
