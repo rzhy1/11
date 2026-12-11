@@ -301,6 +301,7 @@ jobs:
               )
               log_path = segment_dir / "mihomo.log"
               process = None
+              process_count += 1
               try:
                   with log_path.open("w", encoding="utf-8") as log_file:
                       process = subprocess.Popen(
@@ -333,6 +334,7 @@ jobs:
                       if isinstance(item, dict) and item.get("name") in tags
                   ]
                   actual_names = {item["name"] for item in actual}
+                  loaded_total += len(actual_names)
                   missing = len(batch) - len(actual_names)
                   unsupported_total += max(missing, 0)
                   loaded_names = actual_names
