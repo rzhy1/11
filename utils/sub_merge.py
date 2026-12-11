@@ -63,7 +63,6 @@ class merge:
         self.merge_dir = file_dir['merge_dir']
         self.readme_file = file_dir.get('readme_file')
         self.format_config = format_config if isinstance(format_config, dict) else {}
-        self._warned_invalid_filters = set()
         self.url_list = self.read_list()
         self.merge_succeeded = self.sub_merge()
         if self.readme_file and self.merge_succeeded:
@@ -324,18 +323,24 @@ class merge:
             candidate_count += 1
             peers = endpoint.get("peers")
             peer = peers[0] if isinstance(peers, list) and peers and isinstance(peers[0], dict) else {}
+            mapped_peers = []
+            if isinstance(peers, list):
+                for peer in peers:
+                    if not isinstance(peer, dict):
+                        continue
+                    mapped_peers.append({
+                        "server": peer.get("address"),
+                        "port": peer.get("port"),
+                        "public-key": peer.get("public_key"),
+                        "allowed-ips": peer.get("allowed_ips"),
+                        "pre-shared-key": peer.get("pre_shared_key"),
+                    })
             proxies.append({
                 "type": "wireguard",
                 "name": str(endpoint.get("tag") or f"wireguard-{candidate_count}"),
                 "private-key": endpoint.get("private_key"),
                 "ip": endpoint.get("address"),
-                "peers": [{
-                    "server": peer.get("address"),
-                    "port": peer.get("port"),
-                    "public-key": peer.get("public_key"),
-                    "allowed-ips": peer.get("allowed_ips"),
-                    "pre-shared-key": peer.get("pre_shared_key"),
-                }],
+                "peers": mapped_peers,
             })
         if candidate_count < 1:
             raise ValueError("Sing-box JSON contains no supported proxy outbounds or WireGuard endpoints.")
@@ -2850,6 +2855,8 @@ class merge:
         try:
             for item in url_list:
                 item_url, item_id, item_remarks = item.get('url'), item.get('id'), item.get('remarks')
+                if item.get('type') == 'singbox_json':
+                    singbox_expected_counts[item_id] = item.get('_singbox_expected_count')
                 if not item_url:
                     continue
                 print(f"Processing [ID: {item_id}] {item_remarks} from {item_url}")
