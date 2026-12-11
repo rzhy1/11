@@ -522,11 +522,58 @@ jobs:
                           f"Mihomo provider unavailable for batch {batch_no}; "
                           f"last_error={last_error}; log={detail}"
                       )
+                  # Provider endpoint and the global /proxies endpoint expose
+                  # different views in Mihomo. Use /proxies as the authoritative
+                  # runtime registry, then intersect it with this batch's tags.
+                  # This avoids treating a successfully loaded provider as empty
+                  # when provider metadata is stale or shaped differently.
+                  runtime_doc = api_json(API + "/proxies", timeout=8)
+                  runtime_map = runtime_doc.get("proxies") if isinstance(runtime_doc, dict) else None
+                  runtime_items = []
+                  if isinstance(runtime_map, dict):
+                      for runtime_name, runtime_item in runtime_map.items():
+                          if isinstance(runtime_item, dict):
+                              item = dict(runtime_item)
+                              item.setdefault("name", runtime_name)
+                              runtime_items.append(item)
+                  elif isinstance(runtime_map, list):
+                      runtime_items = [item for item in runtime_map if isinstance(item, dict)]
+
+                  provider_items = provider.get("proxies", [])
+                  if not isinstance(provider_items, list):
+                      provider_items = []
+                  provider_names = {
+                      item.get("name") for item in provider_items
+                      if isinstance(item, dict) and isinstance(item.get("name"), str)
+                  }
+                  runtime_names = {
+                      item.get("name") for item in runtime_items
+                      if isinstance(item.get("name"), str)
+                  }
                   actual = [
-                      item for item in provider["proxies"]
-                      if isinstance(item, dict) and item.get("name") in tags
+                      item for item in runtime_items
+                      if item.get("name") in tags
                   ]
+                  # Fallback to provider data only when runtime API does not
+                  # expose the names (keep the source and counts explicit).
+                  if not actual:
+                      actual = [
+                          item for item in provider_items
+                          if isinstance(item, dict) and item.get("name") in tags
+                      ]
                   actual_names = {item["name"] for item in actual}
+                  print(
+                      "[Mihomo API 诊断] " + json.dumps({
+                          "provider_count": len(provider_items),
+                          "provider_name_samples": sorted(provider_names)[:8],
+                          "runtime_count": len(runtime_items),
+                          "runtime_name_samples": sorted(runtime_names)[:8],
+                          "tag_samples": list(tags)[:8],
+                          "matched_count": len(actual_names),
+                          "source": "runtime" if any(item.get("name") in runtime_names for item in actual) else "provider",
+                      }, ensure_ascii=False),
+                      flush=True,
+                  )
                   type_counts = collections.Counter(item.get("type", "unknown") for item in actual)
                   print(f"[Mihomo 节点类型] {json.dumps(dict(type_counts), ensure_ascii=False)}", flush=True)
                   node_samples = [{key: item.get(key) for key in ("name", "type", "udp", "tfo")} for item in actual[:8]]
