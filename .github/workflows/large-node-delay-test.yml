@@ -346,7 +346,7 @@ jobs:
                           return match.group(0)
 
                       converted_text = re.sub(
-                          r"(\\bserver:\\s*)([^,\\s}\\]]+)",
+                          r"(\bserver:\s*)([^,\s}\]]+)",
                           quote_server_scalar,
                           converted_text,
                       )
