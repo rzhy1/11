@@ -1,0 +1,198 @@
+name: Large Node Merge and True Delay Test
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: large-node-delay-test
+  cancel-in-progress: false
+
+jobs:
+  merge-and-test:
+    name: Download, deduplicate and test all nodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Download, decode and deduplicate sources
+        id: prepare
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import urllib.request
+          from pathlib import Path
+
+          SOURCES = {
+              "morpheusadam": "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/all.txt",
+              "leidahub": "https://leidahub.top/all_base64.txt",
+          }
+          ALLOWED_SCHEMES = (
+              "vmess://", "vless://", "ss://", "ssr://", "trojan://",
+              "hysteria://", "hysteria2://", "hy2://", "tuic://",
+              "socks://", "socks5://", "http://", "https://", "wireguard://",
+          )
+          MAX_BYTES = 128 * 1024 * 1024
+          work = Path("work/large-node-test")
+          work.mkdir(parents=True, exist_ok=True)
+
+          def download(name, url):
+              request = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "rzhy1-11-large-node-check/1.0"},
+              )
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  if getattr(response, "status", 200) != 200:
+                      raise RuntimeError(f"{name}: HTTP {response.status}")
+                  data = response.read(MAX_BYTES + 1)
+              if not data:
+                  raise RuntimeError(f"{name}: empty response")
+              if len(data) > MAX_BYTES:
+                  raise RuntimeError(f"{name}: response exceeds {MAX_BYTES} bytes")
+              return data
+
+          def decode_source(raw, name):
+              text = raw.decode("utf-8-sig", errors="strict").strip()
+              if not any(s in text.lower() for s in ALLOWED_SCHEMES):
+                  compact = re.sub(r"\s+", "", text)
+                  compact = compact.replace("-", "+").replace("_", "/")
+                  compact += "=" * ((-len(compact)) % 4)
+                  try:
+                      decoded = base64.b64decode(compact, validate=True).decode("utf-8-sig")
+                      if any(s in decoded.lower() for s in ALLOWED_SCHEMES):
+                          text = decoded
+                  except (ValueError, UnicodeError):
+                      pass
+
+              links = []
+              for line in text.splitlines():
+                  line = line.strip().lstrip("\ufeff")
+                  if not line or line.startswith(("#", ";")):
+                      continue
+                  if line.lower().startswith(ALLOWED_SCHEMES):
+                      links.append(line)
+              if not links:
+                  raise RuntimeError(f"{name}: no supported share links found")
+              return links
+
+          all_links = []
+          source_counts = {}
+          for name, url in SOURCES.items():
+              raw = download(name, url)
+              links = decode_source(raw, name)
+              source_counts[name] = len(links)
+              all_links.extend(links)
+              print(f"{name}: downloaded {len(raw)} bytes, parsed {len(links)} links")
+
+          unique = list(dict.fromkeys(all_links))
+          if not unique:
+              raise RuntimeError("No nodes remain after parsing and deduplication")
+
+          input_path = work / "merged_nodes.txt"
+          input_path.write_text("\n".join(unique) + "\n", encoding="utf-8")
+          input_b64 = base64.b64encode(input_path.read_bytes()).decode("ascii")
+          (work / "merged_nodes_base64.txt").write_text(input_b64, encoding="ascii")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"source_a={source_counts['morpheusadam']}\n")
+              out.write(f"source_b={source_counts['leidahub']}\n")
+              out.write(f"unique={len(unique)}\n")
+          print(f"Total: {len(all_links)}; deduplicated: {len(unique)}")
+          PY
+
+      - name: Run real proxy delay test
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x utils/litespeedtest/lite-linux-amd64
+          python3 utils/litespeedtest/speedtest.py \
+            --subscription "$GITHUB_WORKSPACE/work/large-node-test/merged_nodes.txt" \
+            --range -1 \
+            --path "$GITHUB_WORKSPACE/work/large-node-test/available_base64.txt"
+
+          python3 - <<'PY'
+          import base64
+          import re
+          from pathlib import Path
+
+          output = Path("work/large-node-test/available_base64.txt")
+          if not output.exists():
+              raise SystemExit("Speedtest did not produce an output file")
+          encoded = re.sub(r"\s+", "", output.read_text(encoding="utf-8"))
+          if not encoded:
+              raise SystemExit("No nodes passed the real delay test; refusing to replace the last good result")
+          try:
+              decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+          except Exception as exc:
+              raise SystemExit(f"Speedtest output is not valid Base64: {exc}")
+          schemes = ("vmess://", "vless://", "ss://", "ssr://", "trojan://",
+                     "hysteria://", "hysteria2://", "hy2://", "tuic://",
+                     "socks://", "socks5://", "http://", "https://", "wireguard://")
+          valid = [line.strip() for line in decoded.splitlines()
+                   if line.strip().lower().startswith(schemes)]
+          if not valid:
+              raise SystemExit("Speedtest output contains no valid node URI")
+          normalized = base64.b64encode(("\n".join(dict.fromkeys(valid)) + "\n").encode("utf-8")).decode("ascii")
+          output.write_text(normalized, encoding="ascii")
+          Path("work/large-node-test/available_nodes.txt").write_text(
+              "\n".join(dict.fromkeys(valid)) + "\n", encoding="utf-8"
+          )
+          print(f"Passed real delay test: {len(set(valid))} nodes")
+          PY
+
+      - name: Publish Base64 subscription
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sub
+          cp work/large-node-test/available_base64.txt sub/large_nodes_available_base64.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sub/large_nodes_available_base64.txt
+          if git diff --cached --quiet; then
+            echo "No change in tested available nodes; skipping commit."
+            exit 0
+          fi
+          git commit -m "Update large-source tested nodes"
+          git push origin HEAD:master
+
+      - name: Write run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Large node merge and delay test"
+            echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
+            echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
+            echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
+            if [ -f work/large-node-test/available_nodes.txt ]; then
+              echo "- Nodes with measured delay: $(wc -l < work/large-node-test/available_nodes.txt)"
+            else
+              echo "- Nodes with measured delay: unavailable (test did not complete)"
+            fi
+            echo "- Output: sub/large_nodes_available_base64.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-node-delay-test
+          path: |
+            work/large-node-test/merged_nodes.txt
+            work/large-node-test/available_nodes.txt
+          if-no-files-found: ignore
+          retention-days: 2
