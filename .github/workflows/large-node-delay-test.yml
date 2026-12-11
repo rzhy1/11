@@ -174,7 +174,7 @@ jobs:
           SUBCONVERTER_DIR = SUBCONVERTER.parent
           API = "http://127.0.0.1:19091"
           SUBCONVERTER_API = "http://127.0.0.1:19092"
-          VALIDATION_ONLY = True  # 首轮真实集成验证：只测速前 1000 条，不发布部分结果
+          VALIDATION_ONLY = False  # 端到端验证通过，执行全量节点测速并仅发布正延迟节点
           VALIDATION_LIMIT = 1000
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
@@ -196,6 +196,49 @@ jobs:
           delay_failure_samples = []
           delay_failure_lock = threading.Lock()
           started_all = time.monotonic()
+
+          def persist_checkpoint():
+              """Persist completed-batch results so a later timeout still leaves usable diagnostics."""
+              available_lines = [
+                  original for index, original in enumerate(links, start=1)
+                  if f"LC{index:08d}" in passed
+              ]
+              plain = "\\n".join(available_lines) + ("\\n" if available_lines else "")
+              (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
+              encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
+              (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
+              stats = {
+                  "validation_only": False,
+                  "input": len(links),
+                  "converted_and_loaded": loaded_total,
+                  "tested": tested_total,
+                  "passed_positive_delay": len(available_lines),
+                  "not_converted_or_rejected": unsupported_total,
+                  "unaccounted": max(len(links) - tested_total - unsupported_total, 0),
+                  "mihomo_processes": process_count,
+                  "test_url": TEST_URL,
+                  "timeout_ms": TIMEOUT_MS,
+                  "concurrency": CONCURRENCY,
+                  "batch_size": BATCH_SIZE,
+                  "parser": "SubConverter",
+                  "delay_engine": "Mihomo",
+                  "delay_failure_counts": dict(delay_failure_counts),
+                  "delay_failure_by_type": dict(delay_failure_by_type),
+                  "delay_success_by_type": dict(delay_success_by_type),
+                  "delay_failure_samples": delay_failure_samples,
+                  "checkpoint_time_unix": int(time.time()),
+              }
+              (WORK / "mihomo_stats.json").write_text(
+                  json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
+              )
+              print(
+                  "[批次检查点] " + json.dumps({
+                      "tested": tested_total,
+                      "passed": len(available_lines),
+                      "unaccounted": stats["unaccounted"],
+                  }, ensure_ascii=False),
+                  flush=True,
+              )
 
           def api_json(url, timeout=4):
               request = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -723,6 +766,7 @@ jobs:
 
           for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
               test_batch(links[offset:offset + BATCH_SIZE], offset, batch_no)
+              persist_checkpoint()
 
           available_lines = [
               original for index, original in enumerate(links, start=1)
