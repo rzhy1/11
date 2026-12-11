@@ -170,7 +170,8 @@ jobs:
           SUBCONVERTER_DIR = SUBCONVERTER.parent
           API = "http://127.0.0.1:19091"
           SUBCONVERTER_API = "http://127.0.0.1:19092"
-          PREFLIGHT_ONLY = True  # 先单独验证转换器，暂不启动大规模 Mihomo 测速
+          VALIDATION_ONLY = True  # 首轮真实集成验证：只测速前 1000 条，不发布部分结果
+          VALIDATION_LIMIT = 1000
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 1000
@@ -468,20 +469,41 @@ jobs:
               finally:
                   stop_process(process)
 
-          if PREFLIGHT_ONLY:
-              print("[SubConverter 预检] 仅转换首批 125 条，不启动 Mihomo，不进入 9 万节点测速。", flush=True)
-              preflight_proxies, preflight_tags = convert_batch(links[:125], 0, 1)
+          if VALIDATION_ONLY:
+              validation_count = min(VALIDATION_LIMIT, len(links))
               print(
-                  f"[SubConverter 预检结果] 输入 {min(125, len(links))} 条，"
-                  f"成功转换 {len(preflight_proxies)} 条，未转换 "
-                  f"{min(125, len(links)) - len(preflight_proxies)} 条",
+                  f"[真实集成验证] 使用 Mihomo 对前 {validation_count}/{len(links)} 条节点进行实际延迟测试；"
+                  "验证模式不会发布部分订阅结果。",
                   flush=True,
               )
-              if not preflight_proxies:
-                  raise SystemExit("SubConverter 预检失败：125 条节点没有转换出任何代理")
-              print("[SubConverter 预检通过] 暂停在转换验证阶段；尚未执行 Mihomo 测速。", flush=True)
+              test_batch(links[:validation_count], 0, 1)
+              validation_stats = {
+                  "validation_only": True,
+                  "input_total": len(links),
+                  "validation_input": validation_count,
+                  "converted_and_loaded": loaded_total,
+                  "tested": tested_total,
+                  "passed_positive_delay": len(passed),
+                  "not_converted_or_rejected": unsupported_total,
+                  "mihomo_processes": process_count,
+                  "test_url": TEST_URL,
+                  "timeout_ms": TIMEOUT_MS,
+                  "concurrency": CONCURRENCY,
+                  "batch_size": BATCH_SIZE,
+                  "parser": "SubConverter",
+                  "delay_engine": "Mihomo",
+              }
+              (WORK / "mihomo_stats.json").write_text(
+                  json.dumps(validation_stats, ensure_ascii=False, indent=2),
+                  encoding="utf-8",
+              )
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("preflight_only=true\n")
+                  output.write("validation_only=true\\n")
+                  output.write(f"loaded={loaded_total}\\n")
+                  output.write(f"tested={tested_total}\\n")
+                  output.write(f"passed={len(passed)}\\n")
+                  output.write(f"unsupported={unsupported_total}\\n")
+              print("[真实集成验证完成] " + json.dumps(validation_stats, ensure_ascii=False), flush=True)
               raise SystemExit(0)
 
           for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
@@ -524,7 +546,7 @@ jobs:
           PY
 
       - name: Publish Base64 subscription
-        if: steps.mihomo_test.outputs.preflight_only != 'true'
+        if: steps.mihomo_test.outputs.validation_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -563,9 +585,13 @@ jobs:
             echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
             echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
             echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
-            if [ "${{ steps.mihomo_test.outputs.preflight_only }}" = "true" ]; then
-              echo "- SubConverter preflight: passed (125/125)"
-              echo "- Mihomo delay test: not started (intentionally held for separate approval)"
+            if [ "${{ steps.mihomo_test.outputs.validation_only }}" = "true" ]; then
+              echo "- Real Mihomo validation input: 1000 (or all available if fewer)"
+              echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
+              echo "- Actually tested: ${{ steps.mihomo_test.outputs.tested }}"
+              echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
+              echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
+              echo "- Partial validation results are not published."
             else
               echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
               echo "- Tested: ${{ steps.mihomo_test.outputs.tested }}"
