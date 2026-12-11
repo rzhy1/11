@@ -296,10 +296,6 @@ jobs:
                           process.kill()
                           process.wait(timeout=10)
 
-          available = [
-              original_by_tag
-              for original_by_tag in ()
-          ]
           # Reconstruct original order using the global numeric tag assigned before batching.
           available_lines = []
           for index, original in enumerate(links, start=1):
