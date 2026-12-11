@@ -1,6 +1,11 @@
 name: Large Node Merge and Mihomo Delay Test
 
 on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - "sub/large_nodes_available_base64.txt"
   workflow_dispatch:
   schedule:
     - cron: "30 3 * * *"
