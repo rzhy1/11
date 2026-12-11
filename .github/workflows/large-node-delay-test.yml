@@ -173,8 +173,8 @@ jobs:
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
-          CONCURRENCY = 25
-          VALIDATION_ONLY = True
+          CONCURRENCY = 100
+          VALIDATION_ONLY = False
           VALIDATION_LIMIT = 1000
 
           links = [x.strip() for x in INPUT.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -302,7 +302,9 @@ jobs:
               output.write(f"loaded={len(nodes)}\n")
               output.write(f"tested={event_count}\n")
               output.write(f"passed={len(delays)}\n")
-              output.write(f"unsupported={max(0, len(links) - len(nodes)) + sum(failures.values())}\n")
+              output.write(f"unsupported={parse_stats.get('unsupported', 0)}\n")
+              output.write(f"parse_invalid={parse_stats.get('invalid', 0)}\n")
+              output.write(f"failed={max(0, event_count - len(delays))}\n")
 
           if VALIDATION_ONLY:
               if event_count != len(indices):
@@ -313,6 +315,10 @@ jobs:
                   raise SystemExit("Mihomo measured no positive-delay nodes in the validation sample")
               print("[真实集成验证完成] nodesCatch2 parser + DelayTestWorker + Mihomo", flush=True)
           else:
+              if event_count != len(indices):
+                  raise SystemExit(
+                      f"Full test incomplete: got {event_count}/{len(indices)} worker results; refusing to publish"
+                  )
               if not (WORK / "available_base64.txt").read_text(encoding="ascii").strip():
                   raise SystemExit("No positive-delay exportable nodes; refusing to publish")
               encoded = (WORK / "available_base64.txt").read_text(encoding="ascii")
@@ -366,7 +372,7 @@ jobs:
               echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
               echo "- Actually tested: ${{ steps.mihomo_test.outputs.tested }}"
               echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
-              echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
+              echo "- Parser unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
               echo "- Partial validation results are not published."
             else
               echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
