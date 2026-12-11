@@ -480,6 +480,8 @@ jobs:
               if not preflight_proxies:
                   raise SystemExit("SubConverter 预检失败：125 条节点没有转换出任何代理")
               print("[SubConverter 预检通过] 暂停在转换验证阶段；尚未执行 Mihomo 测速。", flush=True)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("preflight_only=true\\n")
               raise SystemExit(0)
 
           for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
@@ -522,6 +524,7 @@ jobs:
           PY
 
       - name: Publish Base64 subscription
+        if: steps.mihomo_test.outputs.preflight_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -560,11 +563,16 @@ jobs:
             echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
             echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
             echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
-            echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
-            echo "- Tested: ${{ steps.mihomo_test.outputs.tested }}"
-            echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
-            echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
-            echo "- Output: sub/large_nodes_available_base64.txt"
+            if [ "${{ steps.mihomo_test.outputs.preflight_only }}" = "true" ]; then
+              echo "- SubConverter preflight: passed (125/125)"
+              echo "- Mihomo delay test: not started (intentionally held for separate approval)"
+            else
+              echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
+              echo "- Tested: ${{ steps.mihomo_test.outputs.tested }}"
+              echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
+              echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
+              echo "- Output: sub/large_nodes_available_base64.txt"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload diagnostic artifacts
