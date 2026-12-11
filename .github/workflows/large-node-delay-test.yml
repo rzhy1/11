@@ -481,7 +481,7 @@ jobs:
                   raise SystemExit("SubConverter 预检失败：125 条节点没有转换出任何代理")
               print("[SubConverter 预检通过] 暂停在转换验证阶段；尚未执行 Mihomo 测速。", flush=True)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("preflight_only=true\\n")
+                  output.write("preflight_only=true\n")
               raise SystemExit(0)
 
           for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
