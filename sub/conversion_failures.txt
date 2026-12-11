@@ -77,15 +77,14 @@ Reason: vmess_missing_grpc_service_name
 TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: Global 🌐 | @Raydikalx | 18515F
+Node name: IR 🇮🇷 | @Raydikalx | C18811
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: Global 🌐 | @Raydikalx | 18515F
+name: IR 🇮🇷 | @Raydikalx | C18811
 network: grpc
-port: 41787
+port: 5645
 server: '[REDACTED]'
-servername: '[REDACTED]'
 tls: true
 type: vmess
 uuid: '[REDACTED]'
