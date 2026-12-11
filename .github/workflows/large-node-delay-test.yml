@@ -178,7 +178,7 @@ jobs:
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 1000
-          CONCURRENCY = 10
+          CONCURRENCY = 1
 
           links = [
               line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
@@ -203,12 +203,16 @@ jobs:
               name = proxy.get("name")
               if not isinstance(name, str) or not name.startswith("LC"):
                   return None
-              query = urllib.parse.urlencode({
-                  "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
-              })
-              endpoint = API + "/providers/proxies/large/" + urllib.parse.quote(name, safe="") + "/healthcheck?" + query
+              encoded_name = urllib.parse.quote(name, safe="")
               reason = None
               try:
+                  proxy_info = api_json(API + "/providers/proxies/large/" + encoded_name, timeout=4)
+                  if not isinstance(proxy_info, dict) or proxy_info.get("name") != name:
+                      raise RuntimeError("provider_proxy_lookup_mismatch:" + repr(proxy_info)[:200])
+                  query = urllib.parse.urlencode({
+                      "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
+                  })
+                  endpoint = API + "/providers/proxies/large/" + encoded_name + "/healthcheck?" + query
                   result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
                   delay = result.get("delay") if isinstance(result, dict) else None
                   if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
@@ -498,12 +502,23 @@ jobs:
 
           if VALIDATION_ONLY:
               validation_count = min(VALIDATION_LIMIT, len(links))
+              if validation_count == len(links):
+                  validation_indices = list(range(len(links)))
+              elif validation_count == 1:
+                  validation_indices = [0]
+              else:
+                  validation_indices = sorted({
+                      round(i * (len(links) - 1) / (validation_count - 1))
+                      for i in range(validation_count)
+                  })
+              validation_links = [links[index] for index in validation_indices]
               print(
-                  f"[真实集成验证] 使用 Mihomo 对前 {validation_count}/{len(links)} 条节点进行实际延迟测试；"
+                  f"[真实集成验证] 从完整 {len(links)} 条输入中均匀抽取 {len(validation_links)} 条进行 Mihomo 实际延迟测试；"
                   "验证模式不会发布部分订阅结果。",
                   flush=True,
               )
-              test_batch(links[:validation_count], 0, 1)
+              print("[抽样原始位置] " + json.dumps([index + 1 for index in validation_indices]), flush=True)
+              test_batch(validation_links, 0, 1)
               validation_stats = {
                   "validation_only": True,
                   "input_total": len(links),
