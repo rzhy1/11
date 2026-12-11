@@ -143,14 +143,6 @@ jobs:
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
 
-      - name: Checkout nodesCatch2 engine
-        uses: actions/checkout@v4
-        with:
-          repository: rzhy1/nodesCatch2
-          ref: main
-          path: nodescatch2-engine
-          fetch-depth: 1
-
       - name: Run nodesCatch2 parser and Mihomo delay tests
         id: mihomo_test
         shell: bash
@@ -168,8 +160,9 @@ jobs:
           import time
           from pathlib import Path
 
-          sys.path.insert(0, str(Path("nodescatch2-engine").resolve()))
+          sys.path.insert(0, str(Path("vendor").resolve()))
           import nodesCatch2 as engine
+          print("[nodesCatch2 引擎版本] 66b259c2993cd84d7dc34a467614b382eabd84f5", flush=True)
           from PySide6.QtCore import QTimer
           from PySide6.QtWidgets import QApplication
 
