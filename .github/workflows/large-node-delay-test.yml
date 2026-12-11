@@ -273,7 +273,6 @@ jobs:
                   )
                   return
 
-              loaded_total += len(proxies)
               segment_dir = (WORK / f"mihomo-batch-{batch_no:04d}").resolve()
               segment_dir.mkdir(parents=True, exist_ok=True)
               provider_path = segment_dir / "nodes.yaml"
