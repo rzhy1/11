@@ -150,7 +150,9 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check PySide6 PyYAML requests
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3
+          python3 -m pip install --disable-pip-version-check PySide6-Essentials PyYAML requests
           python3 - <<'PY'
           import base64
           import collections
