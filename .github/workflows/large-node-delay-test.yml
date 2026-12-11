@@ -174,11 +174,11 @@ jobs:
           API = "http://127.0.0.1:19091"
           SUBCONVERTER_API = "http://127.0.0.1:19092"
           VALIDATION_ONLY = True  # 首轮真实集成验证：只测速前 1000 条，不发布部分结果
-          VALIDATION_LIMIT = 1000
+          VALIDATION_LIMIT = 50
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 1000
-          CONCURRENCY = 300
+          CONCURRENCY = 10
 
           links = [
               line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
@@ -402,7 +402,7 @@ jobs:
                   encoding="utf-8",
               )
               config = {
-                  "mode": "rule", "log-level": "error", "ipv6": False,
+                  "mode": "rule", "log-level": "debug", "ipv6": False,
                   "unified-delay": True,
                   "external-controller": "127.0.0.1:19091",
                   "proxy-providers": {
@@ -454,6 +454,9 @@ jobs:
                       if isinstance(item, dict) and item.get("name") in tags
                   ]
                   actual_names = {item["name"] for item in actual}
+                  type_counts = collections.Counter(item.get("type", "unknown") for item in actual)
+                  print(f"[Mihomo 节点类型] {json.dumps(dict(type_counts), ensure_ascii=False)}", flush=True)
+                  print(f"[Mihomo 节点样本] {json.dumps([{k: item.get(k) for k in ("name", "type", "udp", "tfo")} for item in actual[:8]], ensure_ascii=False)}", flush=True)
                   loaded_total += len(actual_names)
                   missing = len(batch) - len(actual_names)
                   unsupported_total += max(missing, 0)
