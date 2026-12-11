@@ -143,677 +143,187 @@ jobs:
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
 
-      - name: Run real proxy delay tests with Python + Mihomo
+      - name: Checkout nodesCatch2 engine
+        uses: actions/checkout@v4
+        with:
+          repository: rzhy1/nodesCatch2
+          ref: main
+          path: nodescatch2-engine
+          fetch-depth: 1
+
+      - name: Run nodesCatch2 parser and Mihomo delay tests
         id: mihomo_test
         shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check PyYAML
-          chmod +x utils/subconverter/subconverter-linux-amd64
+          python3 -m pip install --disable-pip-version-check PySide6 PyYAML requests
           python3 - <<'PY'
-          import atexit
           import base64
-          import concurrent.futures
           import collections
-          import threading
-          import urllib.error
           import json
           import os
-          import re
-          import subprocess
+          import sys
           import time
-          import urllib.parse
-          import urllib.request
           from pathlib import Path
-          import yaml
+
+          sys.path.insert(0, str(Path("nodescatch2-engine").resolve()))
+          import nodesCatch2 as engine
+          from PySide6.QtCore import QTimer
+          from PySide6.QtWidgets import QApplication
 
           INPUT = Path("work/large-node-test/merged_nodes.txt")
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
-          SUBCONVERTER = Path("utils/subconverter/subconverter-linux-amd64").resolve()
-          SUBCONVERTER_DIR = SUBCONVERTER.parent
-          API = "http://127.0.0.1:19091"
-          SUBCONVERTER_API = "http://127.0.0.1:19092"
-          VALIDATION_ONLY = False  # 端到端验证通过，执行全量节点测速并仅发布正延迟节点
-          VALIDATION_LIMIT = 1000
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
-          BATCH_SIZE = 1000
           CONCURRENCY = 25
+          VALIDATION_ONLY = True
+          VALIDATION_LIMIT = 1000
 
-          links = [
-              line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
-              if line.strip()
-          ]
+          links = [x.strip() for x in INPUT.read_text(encoding="utf-8").splitlines() if x.strip()]
           if not links:
-              raise SystemExit("No input nodes to test")
+              raise SystemExit("No input nodes to parse")
 
-          passed = set()
-          loaded_total = tested_total = unsupported_total = process_count = 0
-          delay_failure_counts = collections.Counter()
-          delay_failure_by_type = collections.Counter()
-          delay_success_by_type = collections.Counter()
-          delay_failure_samples = []
-          delay_failure_lock = threading.Lock()
-          started_all = time.monotonic()
+          raw_text = "\n".join(links)
+          nodes = engine.parse_content_to_nodes(raw_text, default_insecure=True)
+          parse_stats = engine.get_parse_stats()
+          if not nodes:
+              raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
 
-          def persist_checkpoint():
-              """Persist completed-batch results so a later timeout still leaves usable diagnostics."""
-              available_lines = [
-                  original for index, original in enumerate(links, start=1)
-                  if f"LC{index:08d}" in passed
-              ]
-              plain = "\n".join(available_lines) + ("\n" if available_lines else "")
+          if VALIDATION_ONLY:
+              count = min(VALIDATION_LIMIT, len(nodes))
+              if count == len(nodes):
+                  indices = list(range(len(nodes)))
+              elif count == 1:
+                  indices = [0]
+              else:
+                  indices = sorted({round(i * (len(nodes) - 1) / (count - 1)) for i in range(count)})
+              print(
+                  f"[真实集成验证] nodesCatch2 从 {len(links)} 条原始输入解析出 {len(nodes)} 条，"
+                  f"均匀抽取 {len(indices)} 条进行 Mihomo 实际测速；验证模式不发布结果。",
+                  flush=True,
+              )
+          else:
+              indices = list(range(len(nodes)))
+
+          delays = {}
+          failures = collections.Counter()
+          failure_samples = []
+          event_count = 0
+          started = time.monotonic()
+          app = QApplication.instance() or QApplication([])
+          worker = engine.DelayTestWorker(
+              "mihomo", MIHOMO, nodes, indices, TEST_URL, TIMEOUT_MS, CONCURRENCY,
+              default_insecure=True,
+          )
+
+          def write_checkpoint():
+              passed_nodes = [nodes[i] for i in sorted(delays) if 0 <= i < len(nodes)]
+              available = []
+              for node in passed_nodes:
+                  link = engine.get_node_share_link(node)
+                  if link and link not in available:
+                      available.append(link)
+              plain = "\n".join(available) + ("\n" if available else "")
               (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
               encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
               (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
               stats = {
-                  "validation_only": False,
-                  "input": len(links),
-                  "converted_and_loaded": loaded_total,
-                  "tested": tested_total,
-                  "passed_positive_delay": len(available_lines),
-                  "not_converted_or_rejected": unsupported_total,
-                  "unaccounted": max(len(links) - tested_total - unsupported_total, 0),
-                  "mihomo_processes": process_count,
+                  "validation_only": VALIDATION_ONLY,
+                  "input_total": len(links),
+                  "parsed_by_nodesCatch2": len(nodes),
+                  "validation_input": len(indices) if VALIDATION_ONLY else None,
+                  "worker_events": event_count,
+                  "tested_or_classified": event_count,
+                  "passed_positive_delay": len(delays),
+                  "exportable_positive_delay": len(available),
+                  "not_parsed": max(0, len(links) - len(nodes)),
                   "test_url": TEST_URL,
                   "timeout_ms": TIMEOUT_MS,
                   "concurrency": CONCURRENCY,
-                  "batch_size": BATCH_SIZE,
-                  "parser": "SubConverter",
-                  "delay_engine": "Mihomo",
-                  "delay_failure_counts": dict(delay_failure_counts),
-                  "delay_failure_by_type": dict(delay_failure_by_type),
-                  "delay_success_by_type": dict(delay_success_by_type),
-                  "delay_failure_samples": delay_failure_samples,
+                  "parser": "nodesCatch2.parse_content_to_nodes",
+                  "delay_engine": "nodesCatch2.DelayTestWorker + Mihomo",
+                  "protocols": parse_stats.get("protocols", {}),
+                  "parse_stats": parse_stats,
+                  "failure_counts": dict(failures),
+                  "failure_samples": failure_samples[-30:],
+                  "elapsed_seconds": round(time.monotonic() - started, 2),
                   "checkpoint_time_unix": int(time.time()),
               }
               (WORK / "mihomo_stats.json").write_text(
-                  json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
-              )
-              print(
-                  "[批次检查点] " + json.dumps({
-                      "tested": tested_total,
-                      "passed": len(available_lines),
-                      "unaccounted": stats["unaccounted"],
-                  }, ensure_ascii=False),
-                  flush=True,
-              )
-
-          def api_json(url, timeout=4):
-              request = urllib.request.Request(url, headers={"Accept": "application/json"})
-              with urllib.request.urlopen(request, timeout=timeout) as response:
-                  return json.loads(response.read().decode("utf-8"))
-
-          def test_proxy(proxy):
-              name = proxy.get("name")
-              if not isinstance(name, str) or not name.startswith("LC"):
-                  return None
-              encoded_name = urllib.parse.quote(name, safe="")
-              reason = None
-              try:
-                  proxy_info = api_json(API + "/providers/proxies/large/" + encoded_name, timeout=4)
-                  if not isinstance(proxy_info, dict) or proxy_info.get("name") != name:
-                      raise RuntimeError("provider_proxy_lookup_mismatch:" + repr(proxy_info)[:200])
-                  query = urllib.parse.urlencode({
-                      "url": TEST_URL, "timeout": str(TIMEOUT_MS), "expected": "204"
-                  })
-                  endpoint = API + "/providers/proxies/large/" + encoded_name + "/healthcheck?" + query
-                  result = api_json(endpoint, timeout=TIMEOUT_MS / 1000 + 4)
-                  delay = result.get("delay") if isinstance(result, dict) else None
-                  if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
-                      with delay_failure_lock:
-                          delay_success_by_type[proxy.get("type", "unknown")] += 1
-                      return name, delay
-                  reason = (
-                      "missing_or_nonpositive_delay:" + json.dumps(result, ensure_ascii=False)[:350]
-                      if isinstance(result, dict) else "unexpected_response:" + repr(result)[:350]
-                  )
-              except urllib.error.HTTPError as exc:
-                  try:
-                      body = exc.read().decode("utf-8", errors="replace")[:350]
-                  except Exception:
-                      body = ""
-                  reason = f"http_{exc.code}:{body}"
-              except urllib.error.URLError as exc:
-                  reason = "url_error:" + repr(exc.reason)[:250]
-              except Exception as exc:
-                  reason = type(exc).__name__ + ":" + str(exc)[:250]
-              with delay_failure_lock:
-                  failure_kind = reason.split(":", 1)[0]
-                  delay_failure_counts[failure_kind] += 1
-                  delay_failure_by_type[f"{proxy.get('type', 'unknown')}|{failure_kind}"] += 1
-                  if len(delay_failure_samples) < 12:
-                      delay_failure_samples.append(reason)
-              return None
-
-          def stop_process(process):
-              if process is None:
-                  return
-              if process.poll() is None:
-                  process.terminate()
-                  try:
-                      process.wait(timeout=8)
-                  except subprocess.TimeoutExpired:
-                      process.kill()
-                      process.wait(timeout=8)
-
-          subconverter_process = None
-          subconverter_log_handle = None
-
-          def stop_subconverter():
-              global subconverter_process, subconverter_log_handle
-              if subconverter_process is not None:
-                  stop_process(subconverter_process)
-                  subconverter_process = None
-              if subconverter_log_handle is not None:
-                  subconverter_log_handle.close()
-                  subconverter_log_handle = None
-
-          def start_subconverter():
-              global subconverter_process, subconverter_log_handle
-              env = os.environ.copy()
-              env["PORT"] = "19092"
-              log_path = WORK / "subconverter.log"
-              subconverter_log_handle = log_path.open("w", encoding="utf-8")
-              subconverter_process = subprocess.Popen(
-                  [str(SUBCONVERTER)],
-                  cwd=SUBCONVERTER_DIR,
-                  env=env,
-                  stdout=subconverter_log_handle,
-                  stderr=subprocess.STDOUT,
-                  text=True,
-              )
-              deadline = time.monotonic() + 60
-              while time.monotonic() < deadline:
-                  if subconverter_process.poll() is not None:
-                      break
-                  try:
-                      with urllib.request.urlopen(SUBCONVERTER_API + "/version", timeout=2) as response:
-                          version = response.read().decode("utf-8", errors="replace").strip()
-                      print(f"[SubConverter] 服务启动成功：{version}", flush=True)
-                      return
-                  except Exception:
-                      time.sleep(0.5)
-              detail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
-              raise RuntimeError(
-                  "SubConverter 服务启动失败或 60 秒内未就绪；"
-                  f"returncode={subconverter_process.poll()}；日志：{detail}"
-              )
-
-          atexit.register(stop_subconverter)
-          start_subconverter()
-
-          def convert_batch(batch, offset, batch_no):
-              """Convert bounded chunks; retry a failed chunk once at half size."""
-              tags = {}
-              tagged = []
-              for local_index, original in enumerate(batch):
-                  tag = f"LC{offset + local_index + 1:08d}"
-                  base = original.split("#", 1)[0]
-                  tagged.append(base + "#" + tag)
-                  tags[tag] = original
-
-              converted = []
-              converted_tags = set()
-              chunk_size = 25  # 避免 125 条直链拼接后触发 HTTP 414
-              normal_timeout = 60
-              chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
-
-              def run_conversion(items, label, timeout):
-                  output = WORK / f"converted-{batch_no:04d}-{label}.yaml"
-                  # 不把分享链接文本文件交给 explodeConf；通过原生 url 参数逐条解析，
-                  # 多条分享链接按 SubConverter 约定用 | 分隔。
-                  query = urllib.parse.urlencode({
-                      "target": "clash",
-                      "url": "|".join(items),
-                  })
-                  request = urllib.request.Request(
-                      SUBCONVERTER_API + "/sub?" + query,
-                      headers={"Accept": "text/plain"},
-                  )
-                  try:
-                      with urllib.request.urlopen(request, timeout=timeout) as response:
-                          converted_text = response.read().decode("utf-8", errors="replace")
-                      if not converted_text.strip():
-                          return None, "SubConverter API returned an empty response"
-                      # SubConverter 0.9.9 may emit unquoted IPv6 literals in
-                      # flow-style YAML, e.g. server: ::ffff:156.238.18.177.
-                      # Quote colon-containing server scalars before parsing.
-                      def quote_server_scalar(match):
-                          value = match.group(2)
-                          if value.startswith(("\"", "'")):
-                              return match.group(0)
-                          if ":" in value:
-                              return match.group(1) + json.dumps(value, ensure_ascii=False)
-                          return match.group(0)
-
-                      converted_text = re.sub(
-                          r"(\bserver:\s*)([^,\s}\]]+)",
-                          quote_server_scalar,
-                          converted_text,
-                      )
-                      output.write_text(converted_text, encoding="utf-8")
-                      document = yaml.safe_load(converted_text)
-                      proxies = document.get("proxies") if isinstance(document, dict) else None
-                      if not isinstance(proxies, list):
-                          return None, "output YAML has no proxies list"
-                      accepted = []
-                      for proxy in proxies:
-                          if not isinstance(proxy, dict):
-                              continue
-                          name = proxy.get("name")
-                          if not (isinstance(name, str) and name in tags):
-                              continue
-
-                          # SubConverter may emit incomplete SS plugin options.
-                          # One malformed plugin can make Mihomo reject the whole
-                          # provider, so normalize known plugin defaults here.
-                          if proxy.get("type") == "vless":
-                              # Mihomo 1.19.34 cannot safely load malformed or unsupported
-                              # VLESS encryption extensions from public aggregators. A single
-                              # invalid ML-KEM polynomial aborts the entire file provider.
-                              # Keep standard VLESS "none"; quarantine other non-empty values.
-                              encryption = proxy.get("encryption")
-                              if encryption not in (None, "", "none", "NONE"):
-                                  print(
-                                      f"[节点隔离] {name}: unsupported VLESS encryption "
-                                      f"{str(encryption)[:100]!r}",
-                                      flush=True,
-                                  )
-                                  continue
-                              # Some aggregated share links contain garbage appended
-                              # directly to encryption=none (for example none=@channel).
-                              # Mihomo rejects the entire file provider on that value.
-                              # Keep the valid VLESS default and discard only the suffix.
-                              encryption = proxy.get("encryption")
-                              if isinstance(encryption, str) and re.match(
-                                  r"^none(?:[@=].*)$", encryption, flags=re.IGNORECASE
-                              ):
-                                  proxy["encryption"] = "none"
-                              # REALITY is a TLS transport. Some converter outputs
-                              # retain reality-opts but omit tls=true, which makes
-                              # Mihomo reject the entire file provider.
-                              reality_opts = proxy.get("reality-opts")
-                              if isinstance(reality_opts, dict) and reality_opts:
-                                  proxy["tls"] = True
-
-                          if proxy.get("type") == "ss":
-                              # Normalize legacy cipher aliases emitted by public
-                              # aggregators. An unsupported cipher makes Mihomo
-                              # reject the entire file provider, not just this node.
-                              method = str(proxy.get("cipher") or "").lower()
-                              cipher_aliases = {
-                                  "chacha20-poly1305": "chacha20-ietf-poly1305",
-                                  "xchacha20-poly1305": "xchacha20-ietf-poly1305",
-                              }
-                              if method in cipher_aliases:
-                                  proxy["cipher"] = cipher_aliases[method]
-                                  method = proxy["cipher"]
-                              supported_ciphers = {
-                                  "aes-128-gcm", "aes-192-gcm", "aes-256-gcm",
-                                  "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
-                                  "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm",
-                                  "2022-blake3-chacha20-poly1305", "none", "plain",
-                                  "aes-128-ctr", "aes-192-ctr", "aes-256-ctr",
-                                  "aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
-                                  "chacha20-ietf", "xchacha20", "rc4-md5",
-                                  "salsa20", "bf-cfb", "cast5-cfb", "des-cfb",
-                              }
-                              if method not in supported_ciphers:
-                                  print(
-                                      f"[节点隔离] 不支持的 SS cipher，跳过 {proxy.get('name')}: {method}",
-                                      flush=True,
-                                  )
-                                  continue
-                              plugin = str(proxy.get("plugin") or "").lower()
-                              plugin_opts = proxy.get("plugin-opts")
-                              if not isinstance(plugin_opts, dict):
-                                  plugin_opts = {}
-                                  proxy["plugin-opts"] = plugin_opts
-                              if plugin in ("v2ray-plugin", "v2ray"):
-                                  if plugin_opts.get("mode") not in ("websocket", "quic"):
-                                      plugin_opts["mode"] = "websocket"
-                              elif plugin in ("obfs", "simple-obfs"):
-                                  if plugin_opts.get("mode") not in ("http", "tls"):
-                                      # Missing obfs mode must not invalidate all
-                                      # otherwise valid nodes in this provider.
-                                      proxy.pop("plugin", None)
-                                      proxy.pop("plugin-opts", None)
-                          accepted.append(proxy)
-                      return accepted, None
-                  except TimeoutError:
-                      return None, f"HTTP request timeout after {timeout}s"
-                  except urllib.error.HTTPError as exc:
-                      detail = exc.read().decode("utf-8", errors="replace")
-                      return None, f"SubConverter HTTP {exc.code}: {detail[-800:]}"
-                  except Exception as exc:
-                      return None, f"{type(exc).__name__}: {exc}"
-
-              # 先用 1 条真实节点做最小自检，避免再次把服务启动错误误判为批量超时。
-              probe, probe_failure = run_conversion(tagged[:1], "smoke", 30)
-              if probe is None or not probe:
-                  raise RuntimeError(
-                      "SubConverter 单节点转换自检失败，停止后续批量处理："
-                      f"{probe_failure or '输出中没有匹配的代理节点'}"
-                  )
-              print("[SubConverter] 单节点转换自检通过", flush=True)
-
-              for chunk_index, begin in enumerate(range(0, len(tagged), chunk_size), start=1):
-                  items = tagged[begin:begin + chunk_size]
-                  label = f"{chunk_index:02d}"
-                  # Isolate malformed converter output so one bad link cannot
-                  # discard the other nodes in the same 25-node chunk.
-                  pending_chunks = [(items, label)]
-                  while pending_chunks:
-                      current_items, current_label = pending_chunks.pop(0)
-                      accepted, failure = run_conversion(
-                          current_items, current_label, normal_timeout
-                      )
-                      if accepted is None:
-                          if "ParserError:" in str(failure) and len(current_items) > 1:
-                              middle = len(current_items) // 2
-                              print(
-                                  f"[转换隔离] 批次 {batch_no} 分块 {chunk_index}/{chunk_total}，"
-                                  f"{len(current_items)} 条 YAML 解析失败，拆分为 "
-                                  f"{middle}+{len(current_items) - middle} 继续处理；原因：{failure}",
-                                  flush=True,
-                              )
-                              pending_chunks[0:0] = [
-                                  (current_items[:middle], current_label + "a"),
-                                  (current_items[middle:], current_label + "b"),
-                              ]
-                              continue
-                          if "ParserError:" in str(failure) and len(current_items) == 1:
-                              print(
-                                  f"[转换跳过] 单节点 YAML 格式异常，已隔离该节点：{failure}",
-                                  flush=True,
-                              )
-                              continue
-                          raise RuntimeError(
-                              f"SubConverter 转换失败：批次 {batch_no}，分块 "
-                              f"{chunk_index}/{chunk_total}，{len(current_items)} 条；{failure}"
-                          )
-                      converted.extend(accepted)
-                      converted_tags.update(p["name"] for p in accepted)
-                  print(
-                      f"[转换进度] 批次 {batch_no}：分块 {chunk_index}/{chunk_total}，"
-                      f"累计转换 {len(converted_tags)}/{len(batch)}",
-                      flush=True,
-                  )
-
-              missing = len(tags) - len(converted_tags)
-              print(
-                  f"[转换完成] 批次 {batch_no}：输入 {len(batch)}，"
-                  f"成功转换 {len(converted_tags)}，转换失败/不支持 {missing}",
-                  flush=True,
-              )
-              return converted, tags
-
-          def test_batch(batch, offset, batch_no):
-              global loaded_total, tested_total, unsupported_total, process_count
-              batch_started = time.monotonic()
-              proxies, tags = convert_batch(batch, offset, batch_no)
-              # SubConverter can skip protocols it cannot convert. Keep those counted separately;
-              # do not repeatedly restart Mihomo to bisect a whole batch.
-              if not proxies:
-                  unsupported_total += len(batch)
-                  print(
-                      f"[批次 {batch_no}] 转换器未能转换本批节点：{len(batch)}；"
-                      f"累计已测速 {tested_total}/{len(links)}，"
-                      f"未转换 {unsupported_total}",
-                      flush=True,
-                  )
-                  return
-
-              segment_dir = (WORK / f"mihomo-batch-{batch_no:04d}").resolve()
-              segment_dir.mkdir(parents=True, exist_ok=True)
-              provider_path = segment_dir / "nodes.yaml"
-              provider_path.write_text(
-                  yaml.safe_dump({"proxies": proxies}, allow_unicode=True, sort_keys=False),
+                  json.dumps(stats, ensure_ascii=False, indent=2, default=str),
                   encoding="utf-8",
               )
-              config = {
-                  "mode": "rule", "log-level": "debug", "ipv6": False,
-                  "unified-delay": True,
-                  "external-controller": "127.0.0.1:19091",
-                  "proxy-providers": {
-                      "large": {"type": "file", "path": "./nodes.yaml"}
-                  },
-                  "proxy-groups": [{
-                      "name": "CHECK", "type": "select",
-                      "use": ["large"], "proxies": ["DIRECT"]
-                  }],
-                  "rules": ["MATCH,CHECK"],
-              }
-              config_path = segment_dir / "config.yaml"
-              config_path.write_text(
-                  yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
-                  encoding="utf-8",
-              )
-              log_path = segment_dir / "mihomo.log"
-              process = None
-              process_count += 1
-              try:
-                  with log_path.open("w", encoding="utf-8") as log_file:
-                      process = subprocess.Popen(
-                          [MIHOMO, "-d", str(segment_dir), "-f", str(config_path)],
-                          cwd=segment_dir, stdout=log_file,
-                          stderr=subprocess.STDOUT, text=True,
-                      )
-                      deadline = time.monotonic() + 25
-                      provider = None
-                      last_error = None
-                      while time.monotonic() < deadline:
-                          if process.poll() is not None:
-                              break
-                          try:
-                              candidate = api_json(API + "/providers/proxies/large")
-                              if isinstance(candidate, dict) and isinstance(candidate.get("proxies"), list):
-                                  provider = candidate
-                                  break
-                          except Exception as exc:
-                              last_error = exc
-                          time.sleep(0.25)
-                  if provider is None:
-                      detail = log_path.read_text(encoding="utf-8", errors="replace")[-3000:]
-                      raise RuntimeError(
-                          f"Mihomo provider unavailable for batch {batch_no}; "
-                          f"last_error={last_error}; log={detail}"
-                      )
-                  # Provider endpoint and the global /proxies endpoint expose
-                  # different views in Mihomo. Use /proxies as the authoritative
-                  # runtime registry, then intersect it with this batch's tags.
-                  # This avoids treating a successfully loaded provider as empty
-                  # when provider metadata is stale or shaped differently.
-                  runtime_doc = api_json(API + "/proxies", timeout=8)
-                  runtime_map = runtime_doc.get("proxies") if isinstance(runtime_doc, dict) else None
-                  runtime_items = []
-                  if isinstance(runtime_map, dict):
-                      for runtime_name, runtime_item in runtime_map.items():
-                          if isinstance(runtime_item, dict):
-                              item = dict(runtime_item)
-                              item.setdefault("name", runtime_name)
-                              runtime_items.append(item)
-                  elif isinstance(runtime_map, list):
-                      runtime_items = [item for item in runtime_map if isinstance(item, dict)]
+              return stats
 
-                  provider_items = provider.get("proxies", [])
-                  if not isinstance(provider_items, list):
-                      provider_items = []
-                  provider_names = {
-                      item.get("name") for item in provider_items
-                      if isinstance(item, dict) and isinstance(item.get("name"), str)
-                  }
-                  runtime_names = {
-                      item.get("name") for item in runtime_items
-                      if isinstance(item.get("name"), str)
-                  }
-                  actual = [
-                      item for item in runtime_items
-                      if item.get("name") in tags
-                  ]
-                  # Fallback to provider data only when runtime API does not
-                  # expose the names (keep the source and counts explicit).
-                  if not actual:
-                      actual = [
-                          item for item in provider_items
-                          if isinstance(item, dict) and item.get("name") in tags
-                      ]
-                  actual_names = {item["name"] for item in actual}
-                  if not actual_names:
-                      detail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
-                      raise RuntimeError(
-                          f"Mihomo provider returned zero loaded proxies for batch {batch_no}; "
-                          f"provider_count={len(provider_items)}, runtime_count={len(runtime_items)}; "
-                          f"log={detail}"
-                      )
+          def on_progress(index, state, tip):
+              global event_count
+              event_count += 1
+              if state > 0:
+                  delays[index] = int(state)
+              else:
+                  failures[str(tip or f"state_{state}")] += 1
+                  if tip and len(failure_samples) < 30:
+                      failure_samples.append({
+                          "index": index,
+                          "name": nodes[index].get("name", ""),
+                          "type": nodes[index].get("type", "unknown"),
+                          "state": state,
+                          "reason": str(tip)[:500],
+                      })
+              if event_count % 100 == 0:
+                  stats = write_checkpoint()
                   print(
-                      "[Mihomo API 诊断] " + json.dumps({
-                          "provider_count": len(provider_items),
-                          "provider_name_samples": sorted(provider_names)[:8],
-                          "runtime_count": len(runtime_items),
-                          "runtime_name_samples": sorted(runtime_names)[:8],
-                          "tag_samples": list(tags)[:8],
-                          "matched_count": len(actual_names),
-                          "source": "runtime" if any(item.get("name") in runtime_names for item in actual) else "provider",
-                      }, ensure_ascii=False),
+                      f"[实时进度] {event_count}/{len(indices)}；"
+                      f"正延迟 {len(delays)}；解析输入 {len(links)}；"
+                      f"平均耗时 {stats['elapsed_seconds']} 秒",
                       flush=True,
                   )
-                  type_counts = collections.Counter(item.get("type", "unknown") for item in actual)
-                  print(f"[Mihomo 节点类型] {json.dumps(dict(type_counts), ensure_ascii=False)}", flush=True)
-                  node_samples = [{key: item.get(key) for key in ("name", "type", "udp", "tfo")} for item in actual[:8]]
-                  print("[Mihomo 节点样本] " + json.dumps(node_samples, ensure_ascii=False), flush=True)
-                  loaded_total += len(actual_names)
-                  missing = len(batch) - len(actual_names)
-                  unsupported_total += max(missing, 0)
-                  loaded_names = actual_names
-                  loaded_batch = [item for item in actual if item.get("name") in loaded_names]
-                  with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-                      futures = [pool.submit(test_proxy, item) for item in loaded_batch]
-                      completed = 0
-                      last_report = time.monotonic()
-                      for future in concurrent.futures.as_completed(futures):
-                          result = future.result()
-                          if result:
-                              passed.add(result[0])
-                          tested_total += 1
-                          completed += 1
-                          now = time.monotonic()
-                          if completed % 50 == 0 or completed == len(loaded_batch) or now - last_report >= 10:
-                              elapsed = max(now - batch_started, 0.001)
-                              rate = tested_total / max(now - started_all, 0.001)
-                              remaining = max(len(links) - tested_total - unsupported_total, 0)
-                              eta = int(remaining / rate) if rate > 0 else 0
-                              print(
-                                  f"[实时进度] 输入 {len(links)}；已测速 {tested_total}；"
-                                  f"未转换/不支持 {unsupported_total}；"
-                                  f"待处理估算 {remaining}；本批 {completed}/{len(loaded_batch)}；"
-                                  f"累计可用 {len(passed)}；平均 {rate:.1f} 节点/秒；"
-                                  f"预计剩余 {eta} 秒",
-                                  flush=True,
-                              )
-                              last_report = now
-                  print(
-                      f"[批次 {batch_no}] 输入 {len(batch)}，转换并加载 {len(actual_names)}，"
-                      f"本批耗时 {time.monotonic() - batch_started:.1f}s",
-                      flush=True,
-                  )
-              finally:
-                  stop_process(process)
+
+          def on_done(message):
+              print(f"[nodesCatch2 完成] {message}", flush=True)
+              app.quit()
+
+          worker.progress_signal.connect(on_progress)
+          worker.done_signal.connect(on_done)
+          worker.start()
+          app.exec()
+          worker.wait()
+
+          stats = write_checkpoint()
+          stats["worker_events"] = event_count
+          (WORK / "mihomo_stats.json").write_text(
+              json.dumps(stats, ensure_ascii=False, indent=2, default=str),
+              encoding="utf-8",
+          )
+          print("[节点解析审计] " + json.dumps(parse_stats, ensure_ascii=False, default=str), flush=True)
+          print("[延迟失败分类] " + json.dumps(dict(failures), ensure_ascii=False), flush=True)
+          print("[测速统计] " + json.dumps(stats, ensure_ascii=False, default=str), flush=True)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"validation_only={'true' if VALIDATION_ONLY else 'false'}\n")
+              output.write(f"loaded={len(nodes)}\n")
+              output.write(f"tested={event_count}\n")
+              output.write(f"passed={len(delays)}\n")
+              output.write(f"unsupported={max(0, len(links) - len(nodes)) + sum(failures.values())}\n")
 
           if VALIDATION_ONLY:
-              validation_count = min(VALIDATION_LIMIT, len(links))
-              if validation_count == len(links):
-                  validation_indices = list(range(len(links)))
-              elif validation_count == 1:
-                  validation_indices = [0]
-              else:
-                  validation_indices = sorted({
-                      round(i * (len(links) - 1) / (validation_count - 1))
-                      for i in range(validation_count)
-                  })
-              validation_links = [links[index] for index in validation_indices]
-              print(
-                  f"[真实集成验证] 从完整 {len(links)} 条输入中均匀抽取 {len(validation_links)} 条进行 Mihomo 实际延迟测试；"
-                  "验证模式不会发布部分订阅结果。",
-                  flush=True,
+              if event_count != len(indices):
+                  raise SystemExit(
+                      f"Validation incomplete: got {event_count}/{len(indices)} worker results"
+                  )
+              if not delays:
+                  raise SystemExit("Mihomo measured no positive-delay nodes in the validation sample")
+              print("[真实集成验证完成] nodesCatch2 parser + DelayTestWorker + Mihomo", flush=True)
+          else:
+              if not (WORK / "available_base64.txt").read_text(encoding="ascii").strip():
+                  raise SystemExit("No positive-delay exportable nodes; refusing to publish")
+              encoded = (WORK / "available_base64.txt").read_text(encoding="ascii")
+              Path(os.environ["RUNNER_TEMP"], "large_nodes_available_base64.txt").write_text(
+                  encoded, encoding="ascii"
               )
-              print("[抽样原始位置] " + json.dumps([index + 1 for index in validation_indices]), flush=True)
-              test_batch(validation_links, 0, 1)
-              validation_stats = {
-                  "validation_only": True,
-                  "input_total": len(links),
-                  "validation_input": validation_count,
-                  "converted_and_loaded": loaded_total,
-                  "tested": tested_total,
-                  "passed_positive_delay": len(passed),
-                  "not_converted_or_rejected": unsupported_total,
-                  "mihomo_processes": process_count,
-                  "test_url": TEST_URL,
-                  "timeout_ms": TIMEOUT_MS,
-                  "concurrency": CONCURRENCY,
-                  "batch_size": BATCH_SIZE,
-                  "parser": "SubConverter",
-                  "delay_engine": "Mihomo",
-                  "delay_failure_counts": dict(delay_failure_counts),
-                  "delay_failure_by_type": dict(delay_failure_by_type),
-                  "delay_success_by_type": dict(delay_success_by_type),
-                  "delay_failure_samples": delay_failure_samples,
-              }
-              (WORK / "mihomo_stats.json").write_text(
-                  json.dumps(validation_stats, ensure_ascii=False, indent=2),
-                  encoding="utf-8",
-              )
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("validation_only=true\n")
-                  output.write(f"loaded={loaded_total}\n")
-                  output.write(f"tested={tested_total}\n")
-                  output.write(f"passed={len(passed)}\n")
-                  output.write(f"unsupported={unsupported_total}\n")
-              print("[延迟失败分类] " + json.dumps(dict(delay_failure_counts), ensure_ascii=False), flush=True)
-              print("[延迟失败样本] " + json.dumps(delay_failure_samples, ensure_ascii=False), flush=True)
-              print("[真实集成验证完成] " + json.dumps(validation_stats, ensure_ascii=False), flush=True)
-              raise SystemExit(0)
-
-          for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
-              test_batch(links[offset:offset + BATCH_SIZE], offset, batch_no)
-              persist_checkpoint()
-
-          available_lines = [
-              original for index, original in enumerate(links, start=1)
-              if f"LC{index:08d}" in passed
-          ]
-          if not available_lines:
-              raise SystemExit(
-                  "Mihomo measured no node with a positive HTTP 204 delay; refusing to publish"
-              )
-
-          plain = "\n".join(available_lines) + "\n"
-          (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
-          encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
-          (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
-          stats = {
-              "input": len(links), "converted_and_loaded": loaded_total,
-              "tested": tested_total, "passed_positive_delay": len(available_lines),
-              "not_converted_or_rejected": unsupported_total,
-              "unaccounted": len(links) - tested_total - unsupported_total,
-              "mihomo_processes": process_count,
-              "test_url": TEST_URL, "timeout_ms": TIMEOUT_MS,
-              "concurrency": CONCURRENCY, "batch_size": BATCH_SIZE,
-              "parser": "SubConverter", "delay_engine": "Mihomo",
-          }
-          (WORK / "mihomo_stats.json").write_text(
-              json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
-          )
-          with open(os.environ["RUNNER_TEMP"] + "/large_nodes_available_base64.txt", "w", encoding="ascii") as output:
-              output.write(encoded)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"loaded={loaded_total}\n")
-              output.write(f"tested={tested_total}\n")
-              output.write(f"passed={len(available_lines)}\n")
-              output.write(f"unsupported={unsupported_total}\n")
-          print("Mihomo complete: " + json.dumps(stats, ensure_ascii=False))
           PY
 
       - name: Publish Base64 subscription
