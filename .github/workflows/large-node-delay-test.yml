@@ -278,34 +278,17 @@ jobs:
 
               converted = []
               converted_tags = set()
-              chunk_size = 250
+              chunk_size = 125
               normal_timeout = 60
               chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
 
               def run_conversion(items, label, timeout):
-                  # SubConverter 的本地文件读取仅允许 base_path 范围内的相对路径。
-                  source = SUBCONVERTER_DIR / "base" / f"source-{batch_no:04d}-{label}.txt"
                   output = WORK / f"converted-{batch_no:04d}-{label}.yaml"
-                  source.parent.mkdir(parents=True, exist_ok=True)
-                  source.write_text("\n".join(items) + "\n", encoding="utf-8")
-                  if source.read_text(encoding="utf-8").count("\n") != len(items):
-                      return None, "input file line-count validation failed"
-                  relative_source = source.relative_to(SUBCONVERTER_DIR).as_posix()
-                  local_check = urllib.parse.urlencode({"path": relative_source})
-                  with urllib.request.urlopen(
-                      SUBCONVERTER_API + "/getlocal?" + local_check, timeout=10
-                  ) as local_response:
-                      readable_source = local_response.read().decode("utf-8", errors="replace")
-                  expected_source = source.read_text(encoding="utf-8")
-                  if readable_source != expected_source:
-                      return None, (
-                          "SubConverter /getlocal cannot read the input file correctly; "
-                          f"path={relative_source}, returned={len(readable_source)} chars, "
-                          f"expected={len(expected_source)} chars"
-                      )
+                  # 不把分享链接文本文件交给 explodeConf；通过原生 url 参数逐条解析，
+                  # 多条分享链接按 SubConverter 约定用 | 分隔。
                   query = urllib.parse.urlencode({
                       "target": "clash",
-                      "url": relative_source,
+                      "url": "|".join(items),
                   })
                   request = urllib.request.Request(
                       SUBCONVERTER_API + "/sub?" + query,
