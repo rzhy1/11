@@ -366,6 +366,17 @@ jobs:
                           # SubConverter may emit incomplete SS plugin options.
                           # One malformed plugin can make Mihomo reject the whole
                           # provider, so normalize known plugin defaults here.
+                          if proxy.get("type") == "vless":
+                              # Some aggregated share links contain garbage appended
+                              # directly to encryption=none (for example none=@channel).
+                              # Mihomo rejects the entire file provider on that value.
+                              # Keep the valid VLESS default and discard only the suffix.
+                              encryption = proxy.get("encryption")
+                              if isinstance(encryption, str) and re.match(
+                                  r"^none(?:[@=].*)$", encryption, flags=re.IGNORECASE
+                              ):
+                                  proxy["encryption"] = "none"
+
                           if proxy.get("type") == "ss":
                               plugin = str(proxy.get("plugin") or "").lower()
                               plugin_opts = proxy.get("plugin-opts")
