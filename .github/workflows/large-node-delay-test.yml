@@ -50,7 +50,7 @@ jobs:
               "vmess://", "vless://", "ss://", "ssr://", "trojan://",
               "hysteria://", "hysteria2://", "hy2://", "tuic://",
               "socks://", "socks5://", "http://", "https://", "wireguard://",
-              "anytls://", "mieru://", "snell://",
+              "anytls://", "mieru://", "mierus://", "snell://",
           )
           MAX_BYTES = 128 * 1024 * 1024
           work = Path("work/large-node-test")
@@ -173,7 +173,7 @@ jobs:
               "vmess://", "vless://", "ss://", "ssr://", "trojan://",
               "hysteria://", "hysteria2://", "hy2://", "tuic://",
               "socks://", "socks5://", "http://", "https://", "wireguard://",
-              "anytls://", "mieru://", "snell://",
+              "anytls://", "mieru://", "mierus://", "snell://",
           )
 
           links = [
