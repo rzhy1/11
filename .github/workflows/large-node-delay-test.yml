@@ -143,11 +143,13 @@ jobs:
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
 
-      - name: Run real proxy delay tests with Mihomo
+      - name: Run real proxy delay tests with Python + Mihomo
         id: mihomo_test
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m pip install --disable-pip-version-check PyYAML
+          chmod +x utils/subconverter/subconverter-linux-amd64
           python3 - <<'PY'
           import base64
           import concurrent.futures
@@ -155,41 +157,34 @@ jobs:
           import os
           import subprocess
           import time
-          import urllib.error
           import urllib.parse
           import urllib.request
           from pathlib import Path
+          import yaml
 
           INPUT = Path("work/large-node-test/merged_nodes.txt")
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
+          SUBCONVERTER = Path("utils/subconverter/subconverter-linux-amd64").resolve()
+          SUBCONVERTER_DIR = SUBCONVERTER.parent
           API = "http://127.0.0.1:19091"
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
-          BATCH_SIZE = 5000
-          # 适度提高并发；保留单节点超时与真实 HTTP 204 验证，避免只测端口造成假阳性。
+          BATCH_SIZE = 1000
           CONCURRENCY = 300
-          SCHEME_PREFIXES = (
-              "vmess://", "vless://", "ss://", "ssr://", "trojan://",
-              "hysteria://", "hysteria2://", "hy2://", "tuic://",
-              "socks://", "socks5://", "http://", "https://", "wireguard://",
-              "anytls://", "mieru://", "mierus://", "snell://",
-          )
 
           links = [
               line.strip() for line in INPUT.read_text(encoding="utf-8").splitlines()
-              if line.strip().lower().startswith(SCHEME_PREFIXES)
+              if line.strip()
           ]
           if not links:
-              raise SystemExit("No supported node links to test")
+              raise SystemExit("No input nodes to test")
 
           passed = set()
-          loaded_total = 0
-          tested_total = 0
-          skipped_total = 0
-          process_count = 0
+          loaded_total = tested_total = unsupported_total = process_count = 0
+          started_all = time.monotonic()
 
-          def api_json(url, timeout=3):
+          def api_json(url, timeout=4):
               request = urllib.request.Request(url, headers={"Accept": "application/json"})
               with urllib.request.urlopen(request, timeout=timeout) as response:
                   return json.loads(response.read().decode("utf-8"))
@@ -207,7 +202,7 @@ jobs:
                   delay = result.get("delay") if isinstance(result, dict) else None
                   if isinstance(delay, int) and not isinstance(delay, bool) and delay > 0:
                       return name, delay
-              except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+              except Exception:
                   pass
               return None
 
@@ -222,29 +217,76 @@ jobs:
                       process.kill()
                       process.wait(timeout=8)
 
-          def run_segment(segment, first_global_index, label):
-              global loaded_total, tested_total, skipped_total, process_count
-              process_count += 1
-              segment_dir = (WORK / f"mihomo-{label}").resolve()
-              segment_dir.mkdir(parents=True, exist_ok=True)
-              original_by_tag = {}
-              tagged_lines = []
-              for local_index, original in enumerate(segment):
-                  tag = f"LC{first_global_index + local_index:08d}"
-                  tagged_lines.append(original.split("#", 1)[0] + "#" + tag)
-                  original_by_tag[tag] = original
+          def convert_batch(batch, offset, batch_no):
+              """Use Python for tagging/orchestration and SubConverter for share-link parsing."""
+              source = WORK / f"source-{batch_no:04d}.txt"
+              output = WORK / f"converted-{batch_no:04d}.yaml"
+              tags = {}
+              tagged = []
+              for local_index, original in enumerate(batch):
+                  tag = f"LC{offset + local_index + 1:08d}"
+                  # Replace only the remark fragment; retain query parameters and URI payload.
+                  base = original.split("#", 1)[0]
+                  tagged.append(base + "#" + tag)
+                  tags[tag] = original
+              source.write_text("\n".join(tagged) + "\n", encoding="utf-8")
+              command = [
+                  str(SUBCONVERTER), "--no-color", "--target", "clash",
+                  "--url", str(source.resolve()), "--output", str(output.resolve()),
+              ]
+              result = subprocess.run(
+                  command, cwd=SUBCONVERTER_DIR, capture_output=True, text=True,
+                  encoding="utf-8", errors="replace", timeout=240,
+              )
+              if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+                  detail = (result.stderr or result.stdout or "empty conversion output")[-2500:]
+                  raise RuntimeError(f"SubConverter failed for batch {batch_no}: {detail}")
+              try:
+                  document = yaml.safe_load(output.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  raise RuntimeError(f"Invalid SubConverter YAML in batch {batch_no}: {exc}") from exc
+              proxies = document.get("proxies") if isinstance(document, dict) else None
+              if not isinstance(proxies, list):
+                  raise RuntimeError(f"SubConverter output has no proxies list in batch {batch_no}")
+              valid = []
+              for proxy in proxies:
+                  if not isinstance(proxy, dict):
+                      continue
+                  name = proxy.get("name")
+                  if isinstance(name, str) and name in tags:
+                      valid.append(proxy)
+              return valid, tags
 
-              (segment_dir / "nodes.txt").write_text(
-                  "\n".join(tagged_lines) + "\n", encoding="utf-8"
+          def test_batch(batch, offset, batch_no):
+              global loaded_total, tested_total, unsupported_total, process_count
+              batch_started = time.monotonic()
+              proxies, tags = convert_batch(batch, offset, batch_no)
+              # SubConverter can skip protocols it cannot convert. Keep those counted separately;
+              # do not repeatedly restart Mihomo to bisect a whole batch.
+              if not proxies:
+                  unsupported_total += len(batch)
+                  print(
+                      f"[批次 {batch_no}] 转换器未能转换本批节点：{len(batch)}；"
+                      f"累计已测速 {tested_total}/{len(links)}，"
+                      f"未转换 {unsupported_total}",
+                      flush=True,
+                  )
+                  return
+
+              loaded_total += len(proxies)
+              segment_dir = (WORK / f"mihomo-batch-{batch_no:04d}").resolve()
+              segment_dir.mkdir(parents=True, exist_ok=True)
+              provider_path = segment_dir / "nodes.yaml"
+              provider_path.write_text(
+                  yaml.safe_dump({"proxies": proxies}, allow_unicode=True, sort_keys=False),
+                  encoding="utf-8",
               )
               config = {
-                  "mode": "rule",
-                  "log-level": "error",
-                  "ipv6": False,
+                  "mode": "rule", "log-level": "error", "ipv6": False,
                   "unified-delay": True,
                   "external-controller": "127.0.0.1:19091",
                   "proxy-providers": {
-                      "large": {"type": "file", "path": "./nodes.txt"}
+                      "large": {"type": "file", "path": "./nodes.yaml"}
                   },
                   "proxy-groups": [{
                       "name": "CHECK", "type": "select",
@@ -253,18 +295,20 @@ jobs:
                   "rules": ["MATCH,CHECK"],
               }
               config_path = segment_dir / "config.yaml"
-              config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+              config_path.write_text(
+                  yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+                  encoding="utf-8",
+              )
               log_path = segment_dir / "mihomo.log"
               process = None
-              loaded = []
               try:
                   with log_path.open("w", encoding="utf-8") as log_file:
                       process = subprocess.Popen(
                           [MIHOMO, "-d", str(segment_dir), "-f", str(config_path)],
                           cwd=segment_dir, stdout=log_file,
-                          stderr=subprocess.STDOUT, text=True
+                          stderr=subprocess.STDOUT, text=True,
                       )
-                      deadline = time.monotonic() + 20
+                      deadline = time.monotonic() + 25
                       provider = None
                       last_error = None
                       while time.monotonic() < deadline:
@@ -278,82 +322,56 @@ jobs:
                           except Exception as exc:
                               last_error = exc
                           time.sleep(0.25)
-
                   if provider is None:
-                      log_text = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+                      detail = log_path.read_text(encoding="utf-8", errors="replace")[-3000:]
                       raise RuntimeError(
-                          f"Mihomo controller/provider API unavailable for {label}; "
-                          f"last_error={last_error}; log={log_text}"
+                          f"Mihomo provider unavailable for batch {batch_no}; "
+                          f"last_error={last_error}; log={detail}"
                       )
-
-                  loaded = [
+                  actual = [
                       item for item in provider["proxies"]
-                      if isinstance(item, dict) and item.get("name") in original_by_tag
+                      if isinstance(item, dict) and item.get("name") in tags
                   ]
-                  if len(loaded) == len(segment):
-                      loaded_total += len(loaded)
-                      print(
-                          f"[进度] 已由 Mihomo 加载 {len(loaded)}/{len(segment)} 个；"
-                          f"全局已完成测速 {tested_total}/{len(links)}，"
-                          f"剩余 {len(links) - tested_total} 个待处理；"
-                          f"当前并发 {CONCURRENCY}",
-                          flush=True,
-                      )
-                      segment_started = time.monotonic()
-                      last_report = segment_started
-                      with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-                          futures = [pool.submit(test_proxy, proxy) for proxy in loaded]
-                          segment_completed = 0
-                          for future in concurrent.futures.as_completed(futures):
-                              result = future.result()
-                              if result:
-                                  passed.add(result[0])
-                              tested_total += 1
-                              segment_completed += 1
-                              now = time.monotonic()
-                              if (
-                                  segment_completed % 50 == 0
-                                  or segment_completed == len(loaded)
-                                  or now - last_report >= 10
-                              ):
-                                  elapsed = max(now - segment_started, 0.001)
-                                  rate = segment_completed / elapsed
-                                  remaining = max(len(links) - tested_total, 0)
-                                  eta = int(remaining / rate) if rate > 0 else 0
-                                  print(
-                                      f"[测速进度] 已测试 {tested_total}/{len(links)}，"
-                                      f"剩余 {remaining}；"
-                                      f"本批 {segment_completed}/{len(loaded)}，"
-                                      f"可用节点 {len(passed)}；"
-                                      f"速度 {rate:.1f} 节点/秒；"
-                                      f"预计剩余约 {eta} 秒",
-                                      flush=True,
-                                  )
-                                  last_report = now
-                      return
-
+                  actual_names = {item["name"] for item in actual}
+                  missing = len(batch) - len(actual_names)
+                  unsupported_total += max(missing, 0)
+                  loaded_names = actual_names
+                  loaded_batch = [item for item in actual if item.get("name") in loaded_names]
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+                      futures = [pool.submit(test_proxy, item) for item in loaded_batch]
+                      completed = 0
+                      last_report = time.monotonic()
+                      for future in concurrent.futures.as_completed(futures):
+                          result = future.result()
+                          if result:
+                              passed.add(result[0])
+                          tested_total += 1
+                          completed += 1
+                          now = time.monotonic()
+                          if completed % 50 == 0 or completed == len(loaded_batch) or now - last_report >= 10:
+                              elapsed = max(now - batch_started, 0.001)
+                              rate = tested_total / max(now - started_all, 0.001)
+                              remaining = max(len(links) - tested_total - unsupported_total, 0)
+                              eta = int(remaining / rate) if rate > 0 else 0
+                              print(
+                                  f"[实时进度] 输入 {len(links)}；已测速 {tested_total}；"
+                                  f"未转换/不支持 {unsupported_total}；"
+                                  f"待处理估算 {remaining}；本批 {completed}/{len(loaded_batch)}；"
+                                  f"累计可用 {len(passed)}；平均 {rate:.1f} 节点/秒；"
+                                  f"预计剩余 {eta} 秒",
+                                  flush=True,
+                              )
+                              last_report = now
+                  print(
+                      f"[批次 {batch_no}] 输入 {len(batch)}，转换并加载 {len(actual_names)}，"
+                      f"本批耗时 {time.monotonic() - batch_started:.1f}s",
+                      flush=True,
+                  )
               finally:
                   stop_process(process)
 
-              # Mihomo's file provider rejects an entire provider when even one URI is malformed.
-              # Split the segment until valid subsets load; isolate and count bad single entries.
-              if len(segment) == 1:
-                  skipped_total += 1
-                  reason = log_path.read_text(encoding="utf-8", errors="replace")[-1200:]
-                  print(f"{label}: skipped one node rejected by Mihomo; {reason}")
-                  return
-
-              midpoint = len(segment) // 2
-              print(
-                  f"{label}: only {len(loaded)}/{len(segment)} loaded; "
-                  f"bisecting to isolate malformed/unsupported entries"
-              )
-              run_segment(segment[:midpoint], first_global_index, label + "a")
-              run_segment(segment[midpoint:], first_global_index + midpoint, label + "b")
-
-          for batch_number, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
-              batch = links[offset:offset + BATCH_SIZE]
-              run_segment(batch, offset + 1, f"batch-{batch_number:03d}")
+          for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
+              test_batch(links[offset:offset + BATCH_SIZE], offset, batch_no)
 
           available_lines = [
               original for index, original in enumerate(links, start=1)
@@ -369,18 +387,14 @@ jobs:
           encoded = base64.b64encode(plain.encode("utf-8")).decode("ascii")
           (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
           stats = {
-              "input": len(links),
-              "loaded_by_mihomo": loaded_total,
-              "tested": tested_total,
-              "passed_positive_delay": len(available_lines),
-              "not_loaded_or_unsupported": len(links) - loaded_total,
-              "isolated_rejected_entries": skipped_total,
+              "input": len(links), "converted_and_loaded": loaded_total,
+              "tested": tested_total, "passed_positive_delay": len(available_lines),
+              "not_converted_or_rejected": unsupported_total,
+              "unaccounted": len(links) - tested_total - unsupported_total,
               "mihomo_processes": process_count,
-              "test_url": TEST_URL,
-              "timeout_ms": TIMEOUT_MS,
-              "concurrency": CONCURRENCY,
-              "initial_batch_size": BATCH_SIZE,
-              "provider_recovery": "recursive_bisection",
+              "test_url": TEST_URL, "timeout_ms": TIMEOUT_MS,
+              "concurrency": CONCURRENCY, "batch_size": BATCH_SIZE,
+              "parser": "SubConverter", "delay_engine": "Mihomo",
           }
           (WORK / "mihomo_stats.json").write_text(
               json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -391,7 +405,7 @@ jobs:
               output.write(f"loaded={loaded_total}\n")
               output.write(f"tested={tested_total}\n")
               output.write(f"passed={len(available_lines)}\n")
-              output.write(f"unsupported={len(links) - loaded_total}\n")
+              output.write(f"unsupported={unsupported_total}\n")
           print("Mihomo complete: " + json.dumps(stats, ensure_ascii=False))
           PY
 
