@@ -9,7 +9,6 @@ on:
     # 仅当本次 push 还包含其他文件改动时，才按正常规则触发。
     paths-ignore:
       - ".github/workflows/large-node-delay-test.yml"
-      - "sub/large_nodes_available_base64.txt"
   schedule:
     - cron: '0 12,23 * * *'
 
