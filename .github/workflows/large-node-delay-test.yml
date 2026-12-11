@@ -238,7 +238,7 @@ jobs:
               with delay_failure_lock:
                   failure_kind = reason.split(":", 1)[0]
                   delay_failure_counts[failure_kind] += 1
-                  delay_failure_by_type[f"{proxy.get(chr(116)+chr(121)+chr(112)+chr(101), chr(117)+chr(110)+chr(107)+chr(110)+chr(111)+chr(119)+chr(110))}|{failure_kind}"] += 1
+                  delay_failure_by_type[f"{proxy.get('type', 'unknown')}|{failure_kind}"] += 1
                   if len(delay_failure_samples) < 12:
                       delay_failure_samples.append(reason)
               return None
