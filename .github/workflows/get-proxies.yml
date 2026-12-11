@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - master
+    # 大规模节点测速工作流的代码/结果提交不应触发常规订阅生成。
+    # 仅当本次 push 还包含其他文件改动时，才按正常规则触发。
+    paths-ignore:
+      - ".github/workflows/large-node-delay-test.yml"
+      - "sub/large_nodes_available_base64.txt"
   schedule:
     - cron: '0 12,23 * * *'
 
