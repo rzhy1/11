@@ -237,7 +237,9 @@ jobs:
               def run_conversion(items, label, timeout):
                   source = WORK / f"source-{batch_no:04d}-{label}.txt"
                   output = WORK / f"converted-{batch_no:04d}-{label}.yaml"
-                  source.write_text("\\n".join(items) + "\\n", encoding="utf-8")
+                  source.write_text("\n".join(items) + "\n", encoding="utf-8")
+                  if source.read_text(encoding="utf-8").count("\n") != len(items):
+                      return None, "input file line-count validation failed"
                   command = [
                       str(SUBCONVERTER), "--no-color", "--target", "clash",
                       "--url", str(source.resolve()), "--output", str(output.resolve()),
