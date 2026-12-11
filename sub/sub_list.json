@@ -448,7 +448,7 @@
     "update_method": "auto",
     "type": "singbox_json",
     "enabled": true,
-    "directory_url": "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/contents/output/all-verified?ref=main"
+    "directory_url": "https://api.github.com/repos/Au1rxx/free-vpn-subscriptions/contents/output/all-verified?ref=main&per_page=100"
   },
   {
     "id": 50,
