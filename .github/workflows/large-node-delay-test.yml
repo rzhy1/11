@@ -159,6 +159,7 @@ jobs:
           import urllib.error
           import json
           import os
+          import re
           import subprocess
           import time
           import urllib.parse
@@ -333,6 +334,22 @@ jobs:
                           converted_text = response.read().decode("utf-8", errors="replace")
                       if not converted_text.strip():
                           return None, "SubConverter API returned an empty response"
+                      # SubConverter 0.9.9 may emit unquoted IPv6 literals in
+                      # flow-style YAML, e.g. server: ::ffff:156.238.18.177.
+                      # Quote colon-containing server scalars before parsing.
+                      def quote_server_scalar(match):
+                          value = match.group(2)
+                          if value.startswith(("\"", "'")):
+                              return match.group(0)
+                          if ":" in value:
+                              return match.group(1) + json.dumps(value, ensure_ascii=False)
+                          return match.group(0)
+
+                      converted_text = re.sub(
+                          r"(\\bserver:\\s*)([^,\\s}\\]]+)",
+                          quote_server_scalar,
+                          converted_text,
+                      )
                       output.write_text(converted_text, encoding="utf-8")
                       document = yaml.safe_load(converted_text)
                       proxies = document.get("proxies") if isinstance(document, dict) else None
@@ -366,14 +383,40 @@ jobs:
               for chunk_index, begin in enumerate(range(0, len(tagged), chunk_size), start=1):
                   items = tagged[begin:begin + chunk_size]
                   label = f"{chunk_index:02d}"
-                  accepted, failure = run_conversion(items, label, normal_timeout)
-                  if accepted is None:
-                      raise RuntimeError(
-                          f"SubConverter 转换失败：批次 {batch_no}，分块 "
-                          f"{chunk_index}/{chunk_total}，{len(items)} 条；{failure}"
+                  # Isolate malformed converter output so one bad link cannot
+                  # discard the other nodes in the same 25-node chunk.
+                  pending_chunks = [(items, label)]
+                  while pending_chunks:
+                      current_items, current_label = pending_chunks.pop(0)
+                      accepted, failure = run_conversion(
+                          current_items, current_label, normal_timeout
                       )
-                  converted.extend(accepted)
-                  converted_tags.update(p["name"] for p in accepted)
+                      if accepted is None:
+                          if "ParserError:" in str(failure) and len(current_items) > 1:
+                              middle = len(current_items) // 2
+                              print(
+                                  f"[转换隔离] 批次 {batch_no} 分块 {chunk_index}/{chunk_total}，"
+                                  f"{len(current_items)} 条 YAML 解析失败，拆分为 "
+                                  f"{middle}+{len(current_items) - middle} 继续处理；原因：{failure}",
+                                  flush=True,
+                              )
+                              pending_chunks[0:0] = [
+                                  (current_items[:middle], current_label + "a"),
+                                  (current_items[middle:], current_label + "b"),
+                              ]
+                              continue
+                          if "ParserError:" in str(failure) and len(current_items) == 1:
+                              print(
+                                  f"[转换跳过] 单节点 YAML 格式异常，已隔离该节点：{failure}",
+                                  flush=True,
+                              )
+                              continue
+                          raise RuntimeError(
+                              f"SubConverter 转换失败：批次 {batch_no}，分块 "
+                              f"{chunk_index}/{chunk_total}，{len(current_items)} 条；{failure}"
+                          )
+                      converted.extend(accepted)
+                      converted_tags.update(p["name"] for p in accepted)
                   print(
                       f"[转换进度] 批次 {batch_no}：分块 {chunk_index}/{chunk_total}，"
                       f"累计转换 {len(converted_tags)}/{len(batch)}",
