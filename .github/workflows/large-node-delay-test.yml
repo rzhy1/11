@@ -151,6 +151,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check PyYAML
           chmod +x utils/subconverter/subconverter-linux-amd64
           python3 - <<'PY'
+          import atexit
           import base64
           import concurrent.futures
           import json
@@ -168,6 +169,8 @@ jobs:
           SUBCONVERTER = Path("utils/subconverter/subconverter-linux-amd64").resolve()
           SUBCONVERTER_DIR = SUBCONVERTER.parent
           API = "http://127.0.0.1:19091"
+          SUBCONVERTER_API = "http://127.0.0.1:19092"
+          PREFLIGHT_ONLY = True  # 先单独验证转换器，暂不启动大规模 Mihomo 测速
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 6000
           BATCH_SIZE = 1000
@@ -217,6 +220,52 @@ jobs:
                       process.kill()
                       process.wait(timeout=8)
 
+          subconverter_process = None
+          subconverter_log_handle = None
+
+          def stop_subconverter():
+              global subconverter_process, subconverter_log_handle
+              if subconverter_process is not None:
+                  stop_process(subconverter_process)
+                  subconverter_process = None
+              if subconverter_log_handle is not None:
+                  subconverter_log_handle.close()
+                  subconverter_log_handle = None
+
+          def start_subconverter():
+              global subconverter_process, subconverter_log_handle
+              env = os.environ.copy()
+              env["PORT"] = "19092"
+              log_path = WORK / "subconverter.log"
+              subconverter_log_handle = log_path.open("w", encoding="utf-8")
+              subconverter_process = subprocess.Popen(
+                  [str(SUBCONVERTER)],
+                  cwd=SUBCONVERTER_DIR,
+                  env=env,
+                  stdout=subconverter_log_handle,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+              )
+              deadline = time.monotonic() + 60
+              while time.monotonic() < deadline:
+                  if subconverter_process.poll() is not None:
+                      break
+                  try:
+                      with urllib.request.urlopen(SUBCONVERTER_API + "/version", timeout=2) as response:
+                          version = response.read().decode("utf-8", errors="replace").strip()
+                      print(f"[SubConverter] 服务启动成功：{version}", flush=True)
+                      return
+                  except Exception:
+                      time.sleep(0.5)
+              detail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+              raise RuntimeError(
+                  "SubConverter 服务启动失败或 60 秒内未就绪；"
+                  f"returncode={subconverter_process.poll()}；日志：{detail}"
+              )
+
+          atexit.register(stop_subconverter)
+          start_subconverter()
+
           def convert_batch(batch, offset, batch_no):
               """Convert bounded chunks; retry a failed chunk once at half size."""
               tags = {}
@@ -230,8 +279,7 @@ jobs:
               converted = []
               converted_tags = set()
               chunk_size = 250
-              normal_timeout = 20
-              fallback_timeout = 10
+              normal_timeout = 60
               chunk_total = (len(tagged) + chunk_size - 1) // chunk_size
 
               def run_conversion(items, label, timeout):
@@ -240,21 +288,21 @@ jobs:
                   source.write_text("\n".join(items) + "\n", encoding="utf-8")
                   if source.read_text(encoding="utf-8").count("\n") != len(items):
                       return None, "input file line-count validation failed"
-                  command = [
-                      str(SUBCONVERTER), "--no-color", "--target", "clash",
-                      "--url", str(source.resolve()), "--output", str(output.resolve()),
-                  ]
+                  query = urllib.parse.urlencode({
+                      "target": "clash",
+                      "url": str(source.resolve()),
+                  })
+                  request = urllib.request.Request(
+                      SUBCONVERTER_API + "/sub?" + query,
+                      headers={"Accept": "text/plain"},
+                  )
                   try:
-                      result = subprocess.run(
-                          command, cwd=SUBCONVERTER_DIR, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout,
-                      )
-                      if result.returncode != 0:
-                          return None, (result.stderr or result.stdout or
-                                        f"exit code {result.returncode}")[-800:]
-                      if not output.is_file() or output.stat().st_size == 0:
-                          return None, "empty conversion output"
-                      document = yaml.safe_load(output.read_text(encoding="utf-8"))
+                      with urllib.request.urlopen(request, timeout=timeout) as response:
+                          converted_text = response.read().decode("utf-8", errors="replace")
+                      if not converted_text.strip():
+                          return None, "SubConverter API returned an empty response"
+                      output.write_text(converted_text, encoding="utf-8")
+                      document = yaml.safe_load(converted_text)
                       proxies = document.get("proxies") if isinstance(document, dict) else None
                       if not isinstance(proxies, list):
                           return None, "output YAML has no proxies list"
@@ -266,43 +314,34 @@ jobs:
                           if isinstance(name, str) and name in tags:
                               accepted.append(proxy)
                       return accepted, None
-                  except subprocess.TimeoutExpired:
-                      return None, f"timeout after {timeout}s"
+                  except TimeoutError:
+                      return None, f"HTTP request timeout after {timeout}s"
+                  except urllib.error.HTTPError as exc:
+                      detail = exc.read().decode("utf-8", errors="replace")
+                      return None, f"SubConverter HTTP {exc.code}: {detail[-800:]}"
                   except Exception as exc:
                       return None, f"{type(exc).__name__}: {exc}"
+
+              # 先用 1 条真实节点做最小自检，避免再次把服务启动错误误判为批量超时。
+              probe, probe_failure = run_conversion(tagged[:1], "smoke", 30)
+              if probe is None or not probe:
+                  raise RuntimeError(
+                      "SubConverter 单节点转换自检失败，停止后续批量处理："
+                      f"{probe_failure or '输出中没有匹配的代理节点'}"
+                  )
+              print("[SubConverter] 单节点转换自检通过", flush=True)
 
               for chunk_index, begin in enumerate(range(0, len(tagged), chunk_size), start=1):
                   items = tagged[begin:begin + chunk_size]
                   label = f"{chunk_index:02d}"
                   accepted, failure = run_conversion(items, label, normal_timeout)
-                  if accepted is not None:
-                      converted.extend(accepted)
-                      converted_tags.update(p["name"] for p in accepted)
-                  else:
-                      # One bounded fallback only: two half-size conversions, no recursion.
-                      middle = len(items) // 2
-                      print(
-                          f"[转换降级] 批次 {batch_no}，分块 {chunk_index}/{chunk_total}，"
-                          f"{len(items)} 条失败（{failure}），仅拆分一次为 "
-                          f"{middle}+{len(items)-middle}",
-                          flush=True,
+                  if accepted is None:
+                      raise RuntimeError(
+                          f"SubConverter 转换失败：批次 {batch_no}，分块 "
+                          f"{chunk_index}/{chunk_total}，{len(items)} 条；{failure}"
                       )
-                      for half_index, half in enumerate((items[:middle], items[middle:]), start=1):
-                          if not half:
-                              continue
-                          half_label = f"{label}-{half_index}"
-                          half_accepted, half_failure = run_conversion(
-                              half, half_label, fallback_timeout
-                          )
-                          if half_accepted is not None:
-                              converted.extend(half_accepted)
-                              converted_tags.update(p["name"] for p in half_accepted)
-                          else:
-                              print(
-                                  f"[转换跳过] 批次 {batch_no} 分块 {chunk_index} "
-                                  f"子片段 {len(half)} 条失败（{half_failure}）",
-                                  flush=True,
-                              )
+                  converted.extend(accepted)
+                  converted_tags.update(p["name"] for p in accepted)
                   print(
                       f"[转换进度] 批次 {batch_no}：分块 {chunk_index}/{chunk_total}，"
                       f"累计转换 {len(converted_tags)}/{len(batch)}",
@@ -430,6 +469,20 @@ jobs:
                   )
               finally:
                   stop_process(process)
+
+          if PREFLIGHT_ONLY:
+              print("[SubConverter 预检] 仅转换首批 125 条，不启动 Mihomo，不进入 9 万节点测速。", flush=True)
+              preflight_proxies, preflight_tags = convert_batch(links[:125], 0, 1)
+              print(
+                  f"[SubConverter 预检结果] 输入 {min(125, len(links)} 条，"
+                  f"成功转换 {len(preflight_proxies)} 条，未转换 "
+                  f"{min(125, len(links)) - len(preflight_proxies)} 条",
+                  flush=True,
+              )
+              if not preflight_proxies:
+                  raise SystemExit("SubConverter 预检失败：125 条节点没有转换出任何代理")
+              print("[SubConverter 预检通过] 暂停在转换验证阶段；尚未执行 Mihomo 测速。", flush=True)
+              raise SystemExit(0)
 
           for batch_no, offset in enumerate(range(0, len(links), BATCH_SIZE), start=1):
               test_batch(links[offset:offset + BATCH_SIZE], offset, batch_no)
