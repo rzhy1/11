@@ -456,7 +456,8 @@ jobs:
                   actual_names = {item["name"] for item in actual}
                   type_counts = collections.Counter(item.get("type", "unknown") for item in actual)
                   print(f"[Mihomo 节点类型] {json.dumps(dict(type_counts), ensure_ascii=False)}", flush=True)
-                  print(f"[Mihomo 节点样本] {json.dumps([{k: item.get(k) for k in ("name", "type", "udp", "tfo")} for item in actual[:8]], ensure_ascii=False)}", flush=True)
+                  node_samples = [{key: item.get(key) for key in ("name", "type", "udp", "tfo")} for item in actual[:8]]
+                  print("[Mihomo 节点样本] " + json.dumps(node_samples, ensure_ascii=False), flush=True)
                   loaded_total += len(actual_names)
                   missing = len(batch) - len(actual_names)
                   unsupported_total += max(missing, 0)
