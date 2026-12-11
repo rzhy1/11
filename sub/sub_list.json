@@ -370,12 +370,12 @@
   },
   {
     "id": 41,
-    "remarks": "radarhub.top约2.6万",
-    "site": "https://radarhub.top/all_base64.txt",
-    "url": "https://radarhub.top/all_base64.txt",
+    "remarks": "9万节点合并筛选",
+    "site": "https://raw.githubusercontent.com/rzhy1/11/",
+    "url": "https://raw.githubusercontent.com/rzhy1/11/refs/heads/master/sub/large_nodes_available_base64.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": true
+    "enabled": 
   },
   {
     "id": 42,
@@ -417,7 +417,7 @@
     "id": 46,
     "remarks": "leidahub.top 约2.6万",
     "site": "https://leidahub.top",
-    "url": "https://leidahub.top/all_base64.txt",
+    "url": "https://radarhub.top/all_base64.txt",
     "update_method": "auto",
     "type": "subscription",
     "enabled": false
