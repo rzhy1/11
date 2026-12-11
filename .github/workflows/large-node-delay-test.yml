@@ -376,6 +376,12 @@ jobs:
                                   r"^none(?:[@=].*)$", encryption, flags=re.IGNORECASE
                               ):
                                   proxy["encryption"] = "none"
+                              # REALITY is a TLS transport. Some converter outputs
+                              # retain reality-opts but omit tls=true, which makes
+                              # Mihomo reject the entire file provider.
+                              reality_opts = proxy.get("reality-opts")
+                              if isinstance(reality_opts, dict) and reality_opts:
+                                  proxy["tls"] = True
 
                           if proxy.get("type") == "ss":
                               # Normalize legacy cipher aliases emitted by public
@@ -820,6 +826,9 @@ jobs:
             work/large-node-test/available_nodes.txt
             work/large-node-test/mihomo_stats.json
             work/large-node-test/subconverter.log
+            work/large-node-test/converted-*.yaml
+            work/large-node-test/mihomo-batch-*/nodes.yaml
+            work/large-node-test/mihomo-batch-*/config.yaml
             work/large-node-test/mihomo-batch-*/mihomo.log
           if-no-files-found: ignore
           retention-days: 2
