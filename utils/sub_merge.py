@@ -2530,6 +2530,7 @@ class merge:
             'reduce-rtt': 'reduce_rtt',
             'request-timeout': 'request_timeout',
             'udp-relay-mode': 'udp_relay_mode',
+            'udp-over-stream': 'udp_over_stream',
             'congestion-controller': 'congestion_control',
             'max-udp-relay-packet-size': 'max_udp_relay_packet_size',
             'max-open-streams': 'max_open_streams',
