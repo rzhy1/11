@@ -142,7 +142,7 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         link = self.merger.clash_to_share_link(proxies[0])
         self.assertIsNotNone(link)
         from urllib.parse import parse_qs, urlsplit
-        self.assertEqual(parse_qs(urlsplit(link).query)["udp_over_stream"], ["True"])
+        self.assertEqual(parse_qs(urlsplit(link).query)["udp_over_stream"], ["true"])
 
     def test_rejects_invalid_root_and_empty_supported_nodes(self):
         with self.assertRaisesRegex(ValueError, "root must be an object"):
