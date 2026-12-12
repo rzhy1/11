@@ -4646,9 +4646,21 @@ def export_clash_yaml_text(target_nodes, return_stats: bool = False, all_nodes=N
             'proxies': ['🚀 节点选择', '♻️ 自动选择', '🔮 负载均衡', '🔯 故障转移', 'DIRECT'],
         },
     ]
+    # Proxy names are always strings. PyYAML may emit numeric-looking names
+    # (for example "0048") as plain scalars; Mihomo's YAML parser can then
+    # coerce them to numbers and fail to resolve the group reference.
+    class QuotedStringDumper(IndentDumper):
+        pass
+
+    QuotedStringDumper.add_representer(
+        str,
+        lambda dumper, value: dumper.represent_scalar(
+            'tag:yaml.org,2002:str', value, style='"'
+        ),
+    )
     groups_yaml = yaml.dump(
         {'proxy-groups': groups},
-        Dumper=IndentDumper,
+        Dumper=QuotedStringDumper,
         default_flow_style=False,
         allow_unicode=True,
         sort_keys=False,

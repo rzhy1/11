@@ -228,6 +228,30 @@ jobs:
                       f"跳过 {len(tuic_skipped)}；拒绝发布。"
                   )
 
+              # Regression guard: numeric-looking proxy names must remain YAML strings.
+              numeric_fixture = dict(tuic_nodes[0])
+              numeric_fixture["name"] = "0048"
+              numeric_yaml, numeric_exported, numeric_skipped = engine.export_clash_yaml_text(
+                  [numeric_fixture], return_stats=True, all_nodes=[numeric_fixture]
+              )
+              if numeric_exported != 1:
+                  raise SystemExit(
+                      "Mihomo 数字样式节点名回归测试导出失败："
+                      f"导出 {numeric_exported}，跳过 {len(numeric_skipped)}"
+                  )
+              numeric_config = WORK / "tuic-numeric-name-validation.yaml"
+              numeric_config.write_text(numeric_yaml, encoding="utf-8")
+              numeric_check = subprocess.run(
+                  [MIHOMO, "-t", "-f", str(numeric_config)],
+                  capture_output=True, text=True, timeout=45,
+              )
+              if numeric_check.returncode != 0:
+                  detail = (numeric_check.stdout + "\\n" + numeric_check.stderr)[-4000:]
+                  raise SystemExit(
+                      "Mihomo 数字样式节点名回归测试失败；拒绝发布：\\n" + detail
+                  )
+              print("[TUIC 回归测试] 数字样式节点名 0048 已通过 Mihomo 校验。", flush=True)
+
               check = subprocess.run(
                   [MIHOMO, "-t", "-f", str(tuic_config)],
                   capture_output=True, text=True, timeout=45,
