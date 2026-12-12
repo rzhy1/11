@@ -273,7 +273,10 @@ class merge:
                     "grpc-service-name": transport.get("service_name") or ""
                 }
 
-        supported = {"shadowsocks", "vless", "vmess", "trojan", "hysteria2"}
+        # TUIC v5 is supported by Mihomo. Xray-core has no native TUIC
+        # implementation; keep it in the universal subscription for Mihomo,
+        # and let any Xray-specific export filter it explicitly.
+        supported = {"shadowsocks", "vless", "vmess", "trojan", "hysteria2", "tuic"}
         ignored_groups = {"selector", "urltest", "direct", "block", "dns"}
         for node in outbounds:
             if not isinstance(node, dict):
@@ -316,6 +319,25 @@ class merge:
             elif protocol == "hysteria2":
                 proxy["password"] = node.get("password")
                 tls_fields(node, proxy)
+            elif protocol == "tuic":
+                proxy.update({
+                    "uuid": node.get("uuid"),
+                    "password": node.get("password"),
+                })
+                tls_fields(node, proxy)
+                tuic_fields = {
+                    "congestion_control": "congestion-controller",
+                    "udp_relay_mode": "udp-relay-mode",
+                    "heartbeat": "heartbeat-interval",
+                }
+                for source, target in tuic_fields.items():
+                    value = node.get(source)
+                    if value not in (None, ""):
+                        proxy[target] = value
+                if "zero_rtt_handshake" in node:
+                    proxy["reduce-rtt"] = bool(node["zero_rtt_handshake"])
+                if "udp_over_stream" in node:
+                    proxy["udp-over-stream"] = bool(node["udp_over_stream"])
             proxies.append(proxy)
 
         for endpoint in endpoints:
