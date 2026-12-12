@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: large-node-delay-test
@@ -351,6 +352,7 @@ jobs:
           PY
 
       - name: Publish Base64 subscription
+        id: publish
         if: steps.mihomo_test.outputs.validation_only != 'true'
         shell: bash
         run: |
@@ -370,16 +372,24 @@ jobs:
             git add sub/large_nodes_available_base64.txt
             if git diff --cached --quiet; then
               echo "No change in tested available nodes; skipping commit."
+              echo "changed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             git commit -m "Update Mihomo-tested large-source nodes"
             if git push origin HEAD:master; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "Push attempt $attempt failed; refreshing master and retrying."
           done
           echo "Unable to publish after 3 attempts."
           exit 1
+
+      - name: Trigger subscription generation
+        if: steps.publish.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run get-proxies.yml --ref master
 
       - name: Write run summary
         if: always()
