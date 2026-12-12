@@ -375,7 +375,7 @@
     "url": "https://raw.githubusercontent.com/rzhy1/11/refs/heads/master/sub/large_nodes_available_base64.txt",
     "update_method": "auto",
     "type": "subscription",
-    "enabled": 
+    "enabled": true
   },
   {
     "id": 42,
