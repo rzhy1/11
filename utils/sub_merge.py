@@ -276,6 +276,26 @@ class merge:
         # TUIC v5 is supported by Mihomo. Xray-core has no native TUIC
         # implementation; keep it in the universal subscription for Mihomo,
         # and let any Xray-specific export filter it explicitly.
+        def duration_milliseconds(value):
+            """Convert a sing-box Go duration string to Mihomo milliseconds."""
+            if isinstance(value, bool):
+                return None
+            if isinstance(value, (int, float)):
+                return int(value) if value >= 0 else None
+            if not isinstance(value, str) or not value:
+                return None
+            tokens = list(re.finditer(r"(\\d+(?:\\.\\d+)?)(ns|us|µs|ms|s|m|h)", value))
+            if not tokens or "".join(match.group(0) for match in tokens) != value:
+                return None
+            factors = {
+                "ns": 0.000001, "us": 0.001, "µs": 0.001,
+                "ms": 1, "s": 1000, "m": 60000, "h": 3600000,
+            }
+            return int(round(sum(
+                float(match.group(1)) * factors[match.group(2)]
+                for match in tokens
+            )))
+
         supported = {"shadowsocks", "vless", "vmess", "trojan", "hysteria2", "tuic"}
         ignored_groups = {"selector", "urltest", "direct", "block", "dns"}
         for node in outbounds:
@@ -328,12 +348,19 @@ class merge:
                 tuic_fields = {
                     "congestion_control": "congestion-controller",
                     "udp_relay_mode": "udp-relay-mode",
-                    "heartbeat": "heartbeat-interval",
                 }
                 for source, target in tuic_fields.items():
                     value = node.get(source)
                     if value not in (None, ""):
                         proxy[target] = value
+                if node.get("heartbeat") not in (None, ""):
+                    heartbeat_ms = duration_milliseconds(node["heartbeat"])
+                    if heartbeat_ms is None:
+                        ignored_types["tuic_unsupported_heartbeat"] = (
+                            ignored_types.get("tuic_unsupported_heartbeat", 0) + 1
+                        )
+                    else:
+                        proxy["heartbeat-interval"] = heartbeat_ms
                 if "zero_rtt_handshake" in node:
                     proxy["reduce-rtt"] = bool(node["zero_rtt_handshake"])
                 if "udp_over_stream" in node:
