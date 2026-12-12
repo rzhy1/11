@@ -834,6 +834,64 @@ class ClashVergeProtocolConversionTests(unittest.TestCase):
         self.assertEqual(query["insecure"], ["1"])
         self.assertEqual(query["idle-session-timeout"], ["45"])
 
+    def test_socks5_ignores_inert_certificate_flags_without_tls(self):
+        link = self.merger.clash_to_share_link({
+            "type": "socks5", "name": "SOCKS no TLS",
+            "server": "proxy.example.com", "port": 1080,
+            "username": "user", "password": "pass",
+            "skip-cert-verify": True, "insecure": "1", "udp": True
+        })
+        parsed, query = self.parse_link(link)
+        self.assertEqual(parsed.scheme, "socks5")
+        self.assertEqual(parsed.username, "user")
+        self.assertEqual(parsed.password, "pass")
+        self.assertEqual(query["udp"], ["true"])
+        self.assertNotIn("insecure", query)
+        self.assertIsNone(self.merger._last_conversion_failure_reason)
+
+    def test_socks5_does_not_downgrade_tls_or_incomplete_auth(self):
+        base = {
+            "type": "socks5", "server": "proxy.example.com", "port": 1080,
+            "username": "user", "password": "pass"
+        }
+        for extra, expected in (
+            ({"tls": True, "skip-cert-verify": True}, "unsupported_socks5_tls_option"),
+            ({"client-fingerprint": "chrome"}, "unsupported_socks5_tls_option"),
+            ({"username": None}, "incomplete_socks5_auth"),
+        ):
+            with self.subTest(extra=extra):
+                self.assertIsNone(self.merger.clash_to_share_link({**base, **extra}))
+                self.assertEqual(self.merger._last_conversion_failure_reason, expected)
+
+    def test_anytls_conflicting_sni_has_specific_failure_reason(self):
+        proxy = {
+            "type": "anytls", "server": "any.example.com", "port": 5002,
+            "password": "secret", "sni": "one.example.com",
+            "servername": "two.example.com", "client-fingerprint": "chrome"
+        }
+        self.assertIsNone(self.merger.clash_to_share_link(proxy))
+        self.assertEqual(self.merger._last_conversion_failure_reason,
+                         "anytls_conflicting_sni")
+
+    def test_anytls_tls_is_implicit_when_tls_flag_is_omitted(self):
+        link = self.merger.clash_to_share_link({
+            "type": "anytls", "server": "any.example.com", "port": 5002,
+            "password": "secret", "servername": "same.example.com",
+            "sni": "same.example.com", "fp": "chrome", "insecure": "1"
+        })
+        _, query = self.parse_link(link)
+        self.assertEqual(query["sni"], ["same.example.com"])
+        self.assertEqual(query["fp"], ["chrome"])
+        self.assertEqual(query["insecure"], ["1"])
+        self.assertEqual(
+            self.merger._tls_mismatch_diagnostic_bucket({
+                "type": "anytls", "servername": "same.example.com",
+                "sni": "same.example.com", "skip-cert-verify": True,
+                "client-fingerprint": "chrome"
+            }),
+            "implicit:servername+sni+skip-cert-verify+client-fingerprint"
+        )
+
     def test_http_and_socks5_conversion_keep_auth_and_supported_options(self):
         http_link = self.merger.clash_to_share_link({
             "type": "http", "name": "HTTP", "server": "proxy.example.com",
@@ -1635,7 +1693,13 @@ class SafeNetworkDiagnosticTests(unittest.TestCase):
         )
         self.assertEqual(
             merger._tls_mismatch_diagnostic_bucket({'sni': 'secret.example'}),
-            'missing:sni',
+            'unspecified:sni',
+        )
+        self.assertEqual(
+            merger._tls_mismatch_diagnostic_bucket({
+                'type': 'socks5', 'skip-cert-verify': True
+            }),
+            'inactive:skip-cert-verify',
         )
 
 

@@ -1472,8 +1472,7 @@ class merge:
                     reason = 'unsupported_alpn'
                 elif protocol in ('socks5', 'socks') and (
                     self._as_bool(proxy.get('tls')) or proxy.get('client-fingerprint')
-                    or proxy.get('fingerprint') or self._as_bool(proxy.get('skip-cert-verify'))
-                    or self._as_bool(proxy.get('insecure'))
+                    or proxy.get('fingerprint')
                 ):
                     reason = 'unsupported_socks5_tls_option'
                 elif protocol == 'http' and proxy.get('client-fingerprint'):
@@ -1523,10 +1522,13 @@ class merge:
                 else:
                     reason = 'hysteria_conversion_failed'
             elif protocol == 'anytls':
+                _sni, sni_conflict = self._resolve_sni(proxy)
                 if 'tls' in proxy and not self._as_bool(proxy.get('tls')):
                     reason = 'anytls_tls_cannot_be_disabled'
                 elif not proxy.get('password'):
                     reason = 'missing_anytls_password'
+                elif sni_conflict:
+                    reason = 'anytls_conflicting_sni'
                 else:
                     reason = 'anytls_conversion_failed'
             elif protocol == 'tuic':
@@ -2533,8 +2535,11 @@ class merge:
                 params[key] = ','.join(map(str, value)) if isinstance(value, (list, tuple)) else value
         if sni:
             params['sni'] = sni
-        if proxy.get('client-fingerprint'):
-            params['fp'] = proxy.get('client-fingerprint')
+        client_fingerprint = proxy.get('client-fingerprint') or proxy.get('fp')
+        if client_fingerprint:
+            if not isinstance(client_fingerprint, str):
+                return None
+            params['fp'] = client_fingerprint
         if proxy.get('fingerprint'):
             params['hpkp'] = proxy.get('fingerprint')
         if self._as_bool(proxy.get('insecure')) or self._as_bool(proxy.get('skip-cert-verify')):
@@ -2636,8 +2641,7 @@ class merge:
             return None
         if (proxy.get('headers') or proxy.get('alpn') or proxy.get('sni') or proxy.get('servername')
                 or self._as_bool(proxy.get('tls')) or proxy.get('client-fingerprint')
-                or proxy.get('fingerprint') or self._as_bool(proxy.get('skip-cert-verify'))
-                or self._as_bool(proxy.get('insecure'))):
+                or proxy.get('fingerprint')):
             return None
         username, password = proxy.get('username'), proxy.get('password')
         has_username = username not in (None, '')
@@ -2848,8 +2852,22 @@ class merge:
         """Summarize TLS state and present mismatched TLS-related field names only."""
         fields = ('servername', 'sni', 'alpn', 'skip-cert-verify', 'client-fingerprint')
         present = [key for key in fields if proxy.get(key) not in (None, '', False, [])]
+        protocol = str(proxy.get('type') or '').strip().lower()
         if 'tls' not in proxy:
-            return 'missing:' + '+'.join(present) if present else 'missing:no-options'
+            if protocol in ('anytls', 'trojan', 'hysteria', 'hysteria2', 'hy2', 'tuic'):
+                state = 'implicit'
+            elif protocol in ('socks5', 'socks') and (
+                proxy.get('skip-cert-verify') or proxy.get('insecure')
+            ) and not any(proxy.get(key) for key in (
+                'servername', 'sni', 'alpn', 'client-fingerprint'
+            )):
+                return 'inactive:' + '+'.join(
+                    key for key in ('skip-cert-verify', 'insecure')
+                    if proxy.get(key) not in (None, '', False, [])
+                )
+            else:
+                state = 'unspecified'
+            return state + ':' + '+'.join(present) if present else state + ':no-options'
         enabled = merge._as_bool(proxy.get('tls'))
         state = 'enabled' if enabled else 'disabled'
         if not enabled and present:
