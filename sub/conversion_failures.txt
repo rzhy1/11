@@ -1,29 +1,13 @@
 Clash proxy conversion failure report
-Total failures: 3
+Total failures: 2
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
 
 ========================================================================
 [1] Protocol: socks5
-Reason: unsupported_socks5_tls_option
-TLS diagnostic: missing:skip-cert-verify
-Source ID: 20
-Source remarks: ⭐github.com
-Node name: sg|9317|puddincat07@Telegram
-Original YAML proxy (sensitive values redacted; network preserved):
-name: sg|9317|puddincat07@Telegram
-password: '[REDACTED]'
-port: 1080
-server: '[REDACTED]'
-skip-cert-verify: true
-type: socks5
-username: '[REDACTED]'
-
-========================================================================
-[2] Protocol: socks5
 Reason: incomplete_socks5_auth
-TLS diagnostic: missing:no-options
+TLS diagnostic: unspecified:no-options
 Source ID: 20
 Source remarks: ⭐github.com
 Node name: it|cc8d|puddincat07@Telegram
@@ -36,9 +20,9 @@ type: socks5
 udp: true
 
 ========================================================================
-[3] Protocol: anytls
-Reason: anytls_conversion_failed
-TLS diagnostic: missing:servername+sni+skip-cert-verify+client-fingerprint
+[2] Protocol: anytls
+Reason: anytls_conflicting_sni
+TLS diagnostic: implicit:servername+sni+skip-cert-verify+client-fingerprint
 Source ID: 30
 Source remarks: ⭐github.com
 Node name: 🇮🇹 意大利-0E481F5D
