@@ -5837,7 +5837,8 @@ class CoreRunnerMixin:
             cfg_path = os.path.join(temp_dir, 'config.yaml')
             proxies = [sanitize_mihomo_proxy(node['proxy_dict'], f"node_{idx}", self._default_insecure) for idx, node in valid_batch]
             cfg = {
-                'mixed-port': mixed_port, 'allow-lan': False, 'mode': 'rule', 'log-level': 'error',
+                'mixed-port': mixed_port, 'allow-lan': False, 'mode': 'rule',
+                'log-level': 'debug' if getattr(self, '_diagnostic_dir', None) else 'error',
                 'unified-delay': True, 'tcp-concurrent': True,
                 'external-controller': f'127.0.0.1:{api_port}', 'proxies': proxies,
                 'proxy-groups': [{'name': 'TEST', 'type': 'select', 'proxies': [f"node_{idx}" for idx, _ in valid_batch]}],
@@ -5875,15 +5876,36 @@ class CoreRunnerMixin:
                 f.write(_json_dumps_str(cfg))
             cmd = [exe_path, 'run', '-c', cfg_path]
 
+        diagnostic_log = None
+        if core_type == 'mihomo' and getattr(self, '_diagnostic_dir', None):
+            try:
+                os.makedirs(self._diagnostic_dir, exist_ok=True)
+                diagnostic_prefix = f"mihomo-{self._diagnostic_label}-{api_port}"
+                diagnostic_log = open(
+                    os.path.join(self._diagnostic_dir, diagnostic_prefix + ".log"),
+                    "w", encoding="utf-8", errors="replace",
+                )
+                shutil.copy2(
+                    cfg_path,
+                    os.path.join(self._diagnostic_dir, diagnostic_prefix + ".yaml"),
+                )
+            except OSError as exc:
+                if diagnostic_log:
+                    diagnostic_log.close()
+                    diagnostic_log = None
+                print(f"[Mihomo 诊断] 无法创建日志文件：{exc}", flush=True)
+
         try:
             proc = subprocess.Popen(
                 cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=diagnostic_log if diagnostic_log else subprocess.DEVNULL,
+                stderr=subprocess.STDOUT if diagnostic_log else subprocess.DEVNULL,
                 creationflags=cflags,
                 start_new_session=(sys.platform != 'win32'),
             )
         except OSError as exc:
+            if diagnostic_log:
+                diagnostic_log.close()
             if not self._stop_flag:
                 on_batch_fail(valid_batch, RESULT_ENV_FAILED, f"内核启动失败: {exc}")
             return
@@ -5981,6 +6003,12 @@ class CoreRunnerMixin:
             self._run_sliding_window_items(valid_batch, concurrency, test_one, on_result)
         finally:
             self._kill_proc(proc)
+            if diagnostic_log:
+                try:
+                    diagnostic_log.flush()
+                    diagnostic_log.close()
+                except OSError:
+                    pass
 
     def _run_xray_delay_batch(self, exe_path, temp_dir, valid_batch,
                               delay_url, timeout_ms, concurrency, on_result, on_batch_fail):
@@ -7008,9 +7036,11 @@ class DelayTestWorker(QThread, CoreRunnerMixin):
     step_signal = Signal(int, int, int)
     done_signal = Signal(str)
 
-    def __init__(self, core_type, exe_path, nodes, ordered_indices, test_url, timeout_ms, concurrency, default_insecure=True):
+    def __init__(self, core_type, exe_path, nodes, ordered_indices, test_url, timeout_ms, concurrency, default_insecure=True, diagnostic_dir=None, diagnostic_label="run"):
         super().__init__()
         self._init_core_mixin(default_insecure)
+        self._diagnostic_dir = os.path.abspath(diagnostic_dir) if diagnostic_dir else None
+        self._diagnostic_label = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(diagnostic_label or "run"))[:48]
         self.core_type = core_type
         self.exe_path = exe_path
         self.nodes = nodes
