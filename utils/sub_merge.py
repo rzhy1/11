@@ -227,6 +227,7 @@ class merge:
         proxies = []
         ignored_types = {}
         candidate_count = 0
+        total_node_count = 0
 
         def tls_fields(node, proxy):
             tls = node.get("tls") or {}
@@ -281,6 +282,9 @@ class merge:
             protocol = str(node.get("type") or "").lower()
             if protocol in ignored_groups:
                 continue
+            # 除 selector/urltest/direct/block/dns 外，outbounds 中的未知协议
+            # 仍属于上游发现的代理节点，应计入 manifest 完整性校验。
+            total_node_count += 1
             if protocol not in supported:
                 ignored_types[protocol or "missing_type"] = ignored_types.get(protocol or "missing_type", 0) + 1
                 continue
@@ -319,6 +323,8 @@ class merge:
                 ignored_types["invalid_endpoint"] = ignored_types.get("invalid_endpoint", 0) + 1
                 continue
             protocol = str(endpoint.get("type") or "").lower()
+            # endpoints 是代理端点集合；未知 endpoint 类型同样计入发现总数。
+            total_node_count += 1
             if protocol != "wireguard":
                 ignored_types[protocol or "missing_endpoint_type"] = ignored_types.get(protocol or "missing_endpoint_type", 0) + 1
                 continue
@@ -344,9 +350,9 @@ class merge:
                 "ip": endpoint.get("address"),
                 "peers": mapped_peers,
             })
-        if candidate_count < 1:
-            raise ValueError("Sing-box JSON contains no supported proxy outbounds or WireGuard endpoints.")
-        return proxies, ignored_types, candidate_count
+        if total_node_count < 1:
+            raise ValueError("Sing-box JSON contains no proxy outbounds or endpoints.")
+        return proxies, ignored_types, candidate_count, total_node_count
 
     @staticmethod
     def _expand_clash_meta_newly_discovered_txt(item):
@@ -2948,12 +2954,15 @@ class merge:
                     try:
                         if item.get('type') == 'singbox_json':
                             singbox_payload = json.loads(plain_text)
-                            singbox_proxies, ignored_singbox_types, candidate_count = (
-                                self._singbox_json_to_clash_proxies(singbox_payload)
-                            )
+                            (
+                                singbox_proxies,
+                                ignored_singbox_types,
+                                supported_count,
+                                discovered_count,
+                            ) = self._singbox_json_to_clash_proxies(singbox_payload)
                             data = {'proxies': singbox_proxies}
                             singbox_actual_counts[item_id] = (
-                                singbox_actual_counts.get(item_id, 0) + candidate_count
+                                singbox_actual_counts.get(item_id, 0) + discovered_count
                             )
                             singbox_expected_counts[item_id] = item.get('_singbox_expected_count')
                             if ignored_singbox_types:
@@ -2965,8 +2974,8 @@ class merge:
                                     )
                                 )
                             print(
-                                f"  -> Sing-box adapter found {candidate_count} supported "
-                                "outbounds/endpoints."
+                                f"  -> Sing-box adapter discovered {discovered_count} proxy "
+                                f"outbounds/endpoints; {supported_count} supported for conversion."
                             )
                         else:
                             data = yaml.safe_load(plain_text)
@@ -3106,12 +3115,12 @@ class merge:
                 print(
                     f"WARNING: Au1rxx manifest count mismatch for ID{source_id}: "
                     f"manifest={expected_count}, parsed={actual_count}. "
-                    "Check for missing shards or unsupported upstream node types."
+                    "Check for missing shards, malformed entries, or upstream count changes."
                 )
             else:
                 print(
                     f"Au1rxx manifest count verified for ID{source_id}: "
-                    f"{actual_count} all-verified nodes."
+                    f"{actual_count} discovered proxy nodes (unsupported protocols included)."
                 )
 
         failure_report_path = os.path.join(self.merge_dir, 'conversion_failures.txt')
