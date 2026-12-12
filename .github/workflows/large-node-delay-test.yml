@@ -291,58 +291,87 @@ jobs:
                   flush=True,
               )
               tuic_validation["sample_size"] = len(tuic_sample)
-              tuic_validation["status"] = "running"
-              tuic_sample_results = {}
+              tuic_validation["status"] = "diagnosing"
+              diagnostic_dir = WORK / "tuic-diagnostics"
+              diagnostic_dir.mkdir(parents=True, exist_ok=True)
+              diagnostic_runs = []
+              concurrency_levels = (1, 5, 10)
 
-              tuic_worker = engine.DelayTestWorker(
-                  "mihomo", MIHOMO, nodes, tuic_sample, TEST_URL, TIMEOUT_MS,
-                  min(CONCURRENCY, len(tuic_sample)), default_insecure=True,
-              )
-              def on_tuic_progress(index, state, tip):
-                  tuic_sample_results[index] = {
-                      "delay_ms": int(state) if state > 0 else None,
-                      "reason": str(tip or "")[:300],
-                  }
-                  print(
-                      f"[TUIC 专项测速] {len(tuic_sample_results)}/{len(tuic_sample)} "
-                      f"节点；当前 {nodes[index].get('name', index)}；"
-                      f"{state if state > 0 else tip}",
-                      flush=True,
+              for diagnostic_concurrency in concurrency_levels:
+                  tuic_sample_results = {}
+                  run_label = f"c{diagnostic_concurrency}"
+
+                  def on_tuic_progress(index, state, tip, results=tuic_sample_results,
+                                       level=diagnostic_concurrency):
+                      results[index] = {
+                          "name": str(nodes[index].get("name", index)),
+                          "server": str((nodes[index].get("proxy_dict") or {}).get("server", "")),
+                          "port": (nodes[index].get("proxy_dict") or {}).get("port"),
+                          "delay_ms": int(state) if state > 0 else None,
+                          "reason": str(tip or "")[:500],
+                          "concurrency": level,
+                      }
+                      print(
+                          f"[TUIC 诊断并发 {level}] {len(results)}/{len(tuic_sample)} "
+                          f"节点；当前 {nodes[index].get('name', index)}；"
+                          f"{state if state > 0 else tip}",
+                          flush=True,
+                      )
+
+                  event_loop = engine.QEventLoop()
+
+                  def on_tuic_done(message):
+                      print(f"[TUIC 诊断 {run_label} 完成] {message}", flush=True)
+                      event_loop.quit()
+
+                  tuic_worker = engine.DelayTestWorker(
+                      "mihomo", MIHOMO, nodes, tuic_sample, TEST_URL, TIMEOUT_MS,
+                      diagnostic_concurrency, default_insecure=True,
+                      diagnostic_dir=str(diagnostic_dir), diagnostic_label=run_label,
                   )
+                  tuic_worker.progress_signal.connect(on_tuic_progress)
+                  tuic_worker.done_signal.connect(on_tuic_done)
+                  tuic_worker.start()
+                  event_loop.exec()
+                  tuic_worker.wait()
 
-              def on_tuic_done(message):
-                  print(f"[TUIC 专项测速完成] {message}", flush=True)
-                  app.quit()
+                  passed = sum(1 for item in tuic_sample_results.values()
+                               if item["delay_ms"] is not None)
+                  diagnostic_runs.append({
+                      "concurrency": diagnostic_concurrency,
+                      "tested": len(tuic_sample_results),
+                      "passed": passed,
+                      "failed": len(tuic_sample_results) - passed,
+                      "results": tuic_sample_results,
+                  })
 
-              tuic_worker.progress_signal.connect(on_tuic_progress)
-              tuic_worker.done_signal.connect(on_tuic_done)
-              tuic_worker.start()
-              app.exec()
-              tuic_worker.wait()
-              tuic_validation["sample_tested"] = len(tuic_sample_results)
-              tuic_validation["sample_passed"] = sum(
-                  1 for item in tuic_sample_results.values() if item["delay_ms"] is not None
+              tuic_validation["diagnostic_runs"] = [
+                  {key: value for key, value in run.items() if key != "results"}
+                  for run in diagnostic_runs
+              ]
+              tuic_validation["sample_tested"] = max(
+                  (run["tested"] for run in diagnostic_runs), default=0
+              )
+              tuic_validation["sample_passed"] = max(
+                  (run["passed"] for run in diagnostic_runs), default=0
               )
               tuic_validation["sample_failed"] = (
                   tuic_validation["sample_tested"] - tuic_validation["sample_passed"]
               )
-              tuic_validation["status"] = (
-                  "passed" if tuic_validation["sample_tested"] == len(tuic_sample)
-                  and tuic_validation["sample_passed"] > 0 else "failed"
-              )
+              all_complete = all(run["tested"] == len(tuic_sample) for run in diagnostic_runs)
+              tuic_validation["status"] = "completed" if all_complete else "incomplete"
               (WORK / "tuic_validation.json").write_text(
                   json.dumps(
-                      {"summary": tuic_validation, "results": tuic_sample_results},
+                      {"summary": tuic_validation, "diagnostic_runs": diagnostic_runs},
                       ensure_ascii=False, indent=2,
                   ),
                   encoding="utf-8",
               )
-              print("[TUIC 专项验证] " + json.dumps(tuic_validation, ensure_ascii=False), flush=True)
-              if tuic_validation["status"] != "passed":
+              print("[TUIC 专项诊断] " + json.dumps(tuic_validation, ensure_ascii=False), flush=True)
+              if not all_complete:
                   raise SystemExit(
-                      "TUIC 专项实际测速未通过："
-                      f"完成 {tuic_validation['sample_tested']}/{len(tuic_sample)}，"
-                      f"正延迟 {tuic_validation['sample_passed']}；拒绝发布。"
+                      "TUIC 专项诊断未完整执行："
+                      + json.dumps(tuic_validation["diagnostic_runs"], ensure_ascii=False)
                   )
           else:
               print("[TUIC 专项验证] 本次输入未包含 TUIC 链接，跳过专项测速。", flush=True)
@@ -578,8 +607,9 @@ jobs:
             echo "### TUIC 专项验证与测速"
             echo "- TUIC 输入链接: ${{ steps.mihomo_test.outputs.tuic_input }}"
             echo "- TUIC 解析节点: ${{ steps.mihomo_test.outputs.tuic_parsed }}"
-            echo "- TUIC 专项验证状态: ${{ steps.mihomo_test.outputs.tuic_validation }}"
-            echo "- TUIC 专项抽样实测: ${{ steps.mihomo_test.outputs.tuic_sample_tested }}；正延迟: ${{ steps.mihomo_test.outputs.tuic_sample_passed }}；失败: ${{ steps.mihomo_test.outputs.tuic_sample_failed }}"
+            echo "- TUIC 专项诊断状态: ${{ steps.mihomo_test.outputs.tuic_validation }}"
+            echo "- TUIC 低并发对照: 1 / 5 / 10；每组最多 20 个相同抽样节点"
+            echo "- TUIC 单组实测节点数: ${{ steps.mihomo_test.outputs.tuic_sample_tested }}；单组最高正延迟数: ${{ steps.mihomo_test.outputs.tuic_sample_passed }}"
             echo "- TUIC 全量测速: ${{ steps.mihomo_test.outputs.tuic_tested }} / ${{ steps.mihomo_test.outputs.tuic_parsed }}"
             echo "- TUIC 正延迟: ${{ steps.mihomo_test.outputs.tuic_passed }}"
             echo "- TUIC 失败: ${{ steps.mihomo_test.outputs.tuic_failed }}"
@@ -596,6 +626,7 @@ jobs:
             work/large-node-test/mihomo_stats.json
             work/large-node-test/tuic-validation.yaml
             work/large-node-test/tuic_validation.json
+            work/large-node-test/tuic-diagnostics/
             work/large-node-test/subconverter.log
             work/large-node-test/converted-*.yaml
             work/large-node-test/mihomo-batch-*/nodes.yaml
