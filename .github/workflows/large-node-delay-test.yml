@@ -318,9 +318,11 @@ jobs:
                           flush=True,
                       )
 
+                  event_loop = engine.QEventLoop()
+
                   def on_tuic_done(message):
                       print(f"[TUIC 诊断 {run_label} 完成] {message}", flush=True)
-                      app.quit()
+                      event_loop.quit()
 
                   tuic_worker = engine.DelayTestWorker(
                       "mihomo", MIHOMO, nodes, tuic_sample, TEST_URL, TIMEOUT_MS,
@@ -330,7 +332,7 @@ jobs:
                   tuic_worker.progress_signal.connect(on_tuic_progress)
                   tuic_worker.done_signal.connect(on_tuic_done)
                   tuic_worker.start()
-                  app.exec()
+                  event_loop.exec()
                   tuic_worker.wait()
 
                   passed = sum(1 for item in tuic_sample_results.values()
