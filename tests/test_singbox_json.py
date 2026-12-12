@@ -76,6 +76,74 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         wg_link = self.merger.clash_to_share_link(wg)
         self.assertIn("allowed-ips=0.0.0.0%2F0%2C%3A%3A%2F0", wg_link)
 
+    def test_maps_singbox_tuic_to_mihomo_and_preserves_required_fields(self):
+        payload = {
+            "outbounds": [{
+                "type": "tuic", "tag": "tuic-bbr",
+                "server": "tuic.example.com", "server_port": 443,
+                "uuid": "11111111-1111-1111-1111-111111111111",
+                "password": "tuic-secret",
+                "congestion_control": "bbr", "udp_relay_mode": "native",
+                "zero_rtt_handshake": False, "heartbeat": "10s",
+                "tls": {"enabled": True, "server_name": "sni.example.com",
+                        "alpn": ["h3"], "insecure": True},
+            }],
+            "endpoints": [],
+        }
+        proxies, ignored, supported_count, discovered_count = (
+            self.merger._singbox_json_to_clash_proxies(payload)
+        )
+        self.assertEqual(ignored, {})
+        self.assertEqual((supported_count, discovered_count), (1, 1))
+        proxy = proxies[0]
+        self.assertEqual(proxy["type"], "tuic")
+        self.assertEqual(proxy["uuid"], payload["outbounds"][0]["uuid"])
+        self.assertEqual(proxy["password"], "tuic-secret")
+        self.assertTrue(proxy["tls"])
+        self.assertEqual(proxy["servername"], "sni.example.com")
+        self.assertEqual(proxy["sni"], "sni.example.com")
+        self.assertEqual(proxy["alpn"], ["h3"])
+        self.assertTrue(proxy["skip-cert-verify"])
+        self.assertEqual(proxy["congestion-controller"], "bbr")
+        self.assertEqual(proxy["udp-relay-mode"], "native")
+        self.assertEqual(proxy["heartbeat-interval"], 10000)
+        self.assertFalse(proxy["reduce-rtt"])
+        link = self.merger.clash_to_share_link(proxy)
+        self.assertIsNotNone(link)
+        self.assertTrue(link.startswith("tuic://"))
+        from urllib.parse import parse_qs, urlsplit
+        query = parse_qs(urlsplit(link).query)
+        self.assertEqual(query["sni"], ["sni.example.com"])
+        self.assertEqual(query["alpn"], ["h3"])
+        self.assertEqual(query["congestion_control"], ["bbr"])
+        self.assertEqual(query["udp_relay_mode"], ["native"])
+        self.assertEqual(query["heartbeat_interval"], ["10000"])
+        self.assertEqual(query["allow_insecure"], ["1"])
+
+    def test_maps_tuic_zero_rtt_and_udp_over_stream_flags(self):
+        payload = {
+            "outbounds": [{
+                "type": "tuic", "tag": "tuic-fast",
+                "server": "tuic.example.com", "server_port": 443,
+                "uuid": "11111111-1111-1111-1111-111111111111",
+                "password": "secret", "zero_rtt_handshake": True,
+                "udp_over_stream": True,
+                "tls": {"enabled": True, "server_name": "tuic.example.com"},
+            }],
+            "endpoints": [],
+        }
+        proxies, ignored, supported_count, discovered_count = (
+            self.merger._singbox_json_to_clash_proxies(payload)
+        )
+        self.assertEqual(ignored, {})
+        self.assertEqual((supported_count, discovered_count), (1, 1))
+        self.assertTrue(proxies[0]["reduce-rtt"])
+        self.assertTrue(proxies[0]["udp-over-stream"])
+        link = self.merger.clash_to_share_link(proxies[0])
+        self.assertIsNotNone(link)
+        from urllib.parse import parse_qs, urlsplit
+        self.assertEqual(parse_qs(urlsplit(link).query)["udp_over_stream"], ["true"])
+
     def test_rejects_invalid_root_and_empty_supported_nodes(self):
         with self.assertRaisesRegex(ValueError, "root must be an object"):
             self.merger._singbox_json_to_clash_proxies([])
@@ -100,10 +168,10 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         proxies, ignored, supported_count, discovered_count = (
             self.merger._singbox_json_to_clash_proxies(payload)
         )
-        self.assertEqual(proxies, [])
-        self.assertEqual(supported_count, 0)
+        self.assertEqual([proxy["type"] for proxy in proxies], ["tuic"])
+        self.assertEqual(supported_count, 1)
         self.assertEqual(discovered_count, 2)
-        self.assertEqual(ignored["tuic"], 1)
+        self.assertNotIn("tuic", ignored)
         self.assertEqual(ignored["future-endpoint"], 1)
 
     def test_rejects_payload_with_only_non_proxy_outbound_groups(self):
