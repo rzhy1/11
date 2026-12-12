@@ -36,13 +36,18 @@ class MihomoShareLinkCompatibilityTests(unittest.TestCase):
                 "server": "hy2.example.com", "port": 443,
                 "password": "hy2-secret", "sni": "hy2.example.com",
             },
-            {
-                "type": "tuic", "name": "TUIC compatibility",
-                "server": "tuic.example.com", "port": 443,
-                "uuid": "11111111-1111-1111-1111-111111111111",
-                "password": "tuic-secret", "sni": "tuic.example.com",
-                "congestion-controller": "bbr", "udp-relay-mode": "native",
-            },
+            *merge._singbox_json_to_clash_proxies({
+                "outbounds": [{
+                    "type": "tuic", "tag": "TUIC compatibility",
+                    "server": "tuic.example.com", "server_port": 443,
+                    "uuid": "11111111-1111-1111-1111-111111111111",
+                    "password": "tuic-secret", "congestion_control": "bbr",
+                    "udp_relay_mode": "native", "zero_rtt_handshake": False,
+                    "heartbeat": "10s",
+                    "tls": {"enabled": True, "server_name": "tuic.example.com", "alpn": ["h3"]},
+                }],
+                "endpoints": [],
+            })[0],
             {
                 "type": "vless", "name": "VLESS XHTTP compatibility",
                 "server": "vless.example.com", "port": 443,
