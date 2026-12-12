@@ -50,8 +50,9 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         }
 
     def test_maps_all_six_supported_protocols_and_ignores_outbound_groups(self):
-        proxies, ignored, count = self.merger._singbox_json_to_clash_proxies(self.sample_payload())
-        self.assertEqual(count, 6)
+        proxies, ignored, supported_count, discovered_count = self.merger._singbox_json_to_clash_proxies(self.sample_payload())
+        self.assertEqual(supported_count, 6)
+        self.assertEqual(discovered_count, 6)
         self.assertEqual([proxy["type"] for proxy in proxies],
                          ["ss", "vless", "vmess", "trojan", "hysteria2", "wireguard"])
         self.assertEqual(ignored, {})
@@ -61,7 +62,7 @@ class SingboxJsonAdapterTests(unittest.TestCase):
                          ["ss", "vless", "vmess", "trojan", "hysteria2", "wireguard"])
 
     def test_preserves_reality_ws_tls_and_wireguard_fields(self):
-        proxies, _, _ = self.merger._singbox_json_to_clash_proxies(self.sample_payload())
+        proxies, _, _, _ = self.merger._singbox_json_to_clash_proxies(self.sample_payload())
         vless = proxies[1]
         self.assertEqual(vless["flow"], "xtls-rprx-vision")
         self.assertEqual(vless["reality-opts"]["public-key"], "public-key")
@@ -83,11 +84,46 @@ class SingboxJsonAdapterTests(unittest.TestCase):
                 {"outbounds": [{"type": "direct"}], "endpoints": []}
             )
 
+
+    def test_counts_unsupported_protocols_as_discovered_nodes(self):
+        payload = {
+            "outbounds": [
+                {"type": "tuic", "tag": "tuic-1", "server": "tuic.example.com", "server_port": 443},
+                {"type": "direct", "tag": "direct"},
+                {"type": "urltest", "tag": "auto"},
+                {"type": "selector", "tag": "select"},
+            ],
+            "endpoints": [
+                {"type": "future-endpoint", "tag": "future-1"},
+            ],
+        }
+        proxies, ignored, supported_count, discovered_count = (
+            self.merger._singbox_json_to_clash_proxies(payload)
+        )
+        self.assertEqual(proxies, [])
+        self.assertEqual(supported_count, 0)
+        self.assertEqual(discovered_count, 2)
+        self.assertEqual(ignored["tuic"], 1)
+        self.assertEqual(ignored["future-endpoint"], 1)
+
+    def test_rejects_payload_with_only_non_proxy_outbound_groups(self):
+        with self.assertRaisesRegex(ValueError, "no proxy outbounds or endpoints"):
+            self.merger._singbox_json_to_clash_proxies({
+                "outbounds": [
+                    {"type": "direct"},
+                    {"type": "block"},
+                    {"type": "selector"},
+                    {"type": "urltest"},
+                ],
+                "endpoints": [],
+            })
+
     def test_reports_unknown_protocols_instead_of_silently_dropping_them(self):
         payload = self.sample_payload()
         payload["outbounds"].append({"type": "new-protocol", "tag": "new"})
-        proxies, ignored, count = self.merger._singbox_json_to_clash_proxies(payload)
-        self.assertEqual(count, 6)
+        proxies, ignored, supported_count, discovered_count = self.merger._singbox_json_to_clash_proxies(payload)
+        self.assertEqual(supported_count, 6)
+        self.assertEqual(discovered_count, 7)
         self.assertEqual(ignored["new-protocol"], 1)
 
 
