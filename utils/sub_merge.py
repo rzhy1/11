@@ -3242,6 +3242,17 @@ class merge:
                     f"{reason}={count}" for reason, count in sorted(reasons.items())
                 ))
 
+        tuic_nodes = sum(
+            1 for link in unique_nodes
+            if isinstance(link, str) and link.lower().startswith("tuic://")
+        )
+        if tuic_nodes:
+            print(
+                f"TUIC compatibility: retaining {tuic_nodes} TUIC nodes in the universal "
+                "subscription for Mihomo. Xray-core has no native TUIC support; "
+                "this repository currently does not generate a separate Xray-only output."
+            )
+
         print('Packaging all collected nodes into a Base64 subscription...')
         final_plain_text = '\n'.join(sorted(unique_nodes))
         final_b64_content = base64_encode(final_plain_text)
