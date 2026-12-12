@@ -106,7 +106,7 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         self.assertTrue(proxy["skip-cert-verify"])
         self.assertEqual(proxy["congestion-controller"], "bbr")
         self.assertEqual(proxy["udp-relay-mode"], "native")
-        self.assertEqual(proxy["heartbeat-interval"], "10s")
+        self.assertEqual(proxy["heartbeat-interval"], 10000)
         self.assertFalse(proxy["reduce-rtt"])
         link = self.merger.clash_to_share_link(proxy)
         self.assertIsNotNone(link)
@@ -117,7 +117,7 @@ class SingboxJsonAdapterTests(unittest.TestCase):
         self.assertEqual(query["alpn"], ["h3"])
         self.assertEqual(query["congestion_control"], ["bbr"])
         self.assertEqual(query["udp_relay_mode"], ["native"])
-        self.assertEqual(query["heartbeat_interval"], ["10s"])
+        self.assertEqual(query["heartbeat_interval"], ["10000"])
         self.assertEqual(query["allow_insecure"], ["1"])
 
     def test_maps_tuic_zero_rtt_and_udp_over_stream_flags(self):
