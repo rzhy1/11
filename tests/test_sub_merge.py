@@ -1693,7 +1693,13 @@ class SafeNetworkDiagnosticTests(unittest.TestCase):
         )
         self.assertEqual(
             merger._tls_mismatch_diagnostic_bucket({'sni': 'secret.example'}),
-            'missing:sni',
+            'unspecified:sni',
+        )
+        self.assertEqual(
+            merger._tls_mismatch_diagnostic_bucket({
+                'type': 'socks5', 'skip-cert-verify': True
+            }),
+            'inactive:skip-cert-verify',
         )
 
 
