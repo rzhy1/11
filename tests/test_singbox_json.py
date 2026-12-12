@@ -79,7 +79,7 @@ class SingboxJsonAdapterTests(unittest.TestCase):
     def test_rejects_invalid_root_and_empty_supported_nodes(self):
         with self.assertRaisesRegex(ValueError, "root must be an object"):
             self.merger._singbox_json_to_clash_proxies([])
-        with self.assertRaisesRegex(ValueError, "no supported"):
+        with self.assertRaisesRegex(ValueError, "no proxy outbounds or endpoints"):
             self.merger._singbox_json_to_clash_proxies(
                 {"outbounds": [{"type": "direct"}], "endpoints": []}
             )
