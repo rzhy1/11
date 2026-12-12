@@ -449,6 +449,9 @@ jobs:
               output.write(f"tuic_input={tuic_input_count}\n")
               output.write(f"tuic_parsed={len(tuic_indices)}\n")
               output.write(f"tuic_validation={tuic_validation['status']}\n")
+              output.write(f"tuic_sample_tested={tuic_validation['sample_tested']}\n")
+              output.write(f"tuic_sample_passed={tuic_validation['sample_passed']}\n")
+              output.write(f"tuic_sample_failed={tuic_validation['sample_failed']}\n")
               output.write(f"tuic_tested={protocol_tested.get('tuic', 0)}\n")
               output.write(f"tuic_passed={protocol_passed.get('tuic', 0)}\n")
               output.write(f"tuic_failed={protocol_tested.get('tuic', 0) - protocol_passed.get('tuic', 0)}\n")
@@ -533,6 +536,7 @@ jobs:
             echo "- TUIC 输入链接: ${{ steps.mihomo_test.outputs.tuic_input }}"
             echo "- TUIC 解析节点: ${{ steps.mihomo_test.outputs.tuic_parsed }}"
             echo "- TUIC 专项验证状态: ${{ steps.mihomo_test.outputs.tuic_validation }}"
+            echo "- TUIC 专项抽样实测: ${{ steps.mihomo_test.outputs.tuic_sample_tested }}；正延迟: ${{ steps.mihomo_test.outputs.tuic_sample_passed }}；失败: ${{ steps.mihomo_test.outputs.tuic_sample_failed }}"
             echo "- TUIC 全量测速: ${{ steps.mihomo_test.outputs.tuic_tested }} / ${{ steps.mihomo_test.outputs.tuic_parsed }}"
             echo "- TUIC 正延迟: ${{ steps.mihomo_test.outputs.tuic_passed }}"
             echo "- TUIC 失败: ${{ steps.mihomo_test.outputs.tuic_failed }}"
