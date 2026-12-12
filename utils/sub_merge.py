@@ -284,7 +284,7 @@ class merge:
                 return int(value) if value >= 0 else None
             if not isinstance(value, str) or not value:
                 return None
-            tokens = list(re.finditer(r"(\\d+(?:\\.\\d+)?)(ns|us|µs|ms|s|m|h)", value))
+            tokens = list(re.finditer(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)", value))
             if not tokens or "".join(match.group(0) for match in tokens) != value:
                 return None
             factors = {
