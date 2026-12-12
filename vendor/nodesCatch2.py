@@ -26,7 +26,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from PySide6.QtCore import (
     Qt, QThread, Signal, QTimer, QAbstractTableModel, QModelIndex,
-    QItemSelection, QItemSelectionModel, QEvent,
+    QItemSelection, QItemSelectionModel, QEvent, QEventLoop,
 )
 from PySide6.QtGui import QShortcut, QKeySequence, QAction, QBrush
 from PySide6.QtWidgets import (
