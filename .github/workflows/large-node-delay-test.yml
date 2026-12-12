@@ -137,7 +137,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-compatible-v1.19.34.gz"
+          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz"
           curl -fL --retry 3 --retry-delay 2 "$MIHOMO_URL" -o "$RUNNER_TEMP/mihomo.gz"
           gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
           chmod +x "$RUNNER_TEMP/mihomo"
@@ -158,6 +158,7 @@ jobs:
           import collections
           import json
           import os
+          import subprocess
           import sys
           import time
           from pathlib import Path
@@ -187,6 +188,122 @@ jobs:
           if not nodes:
               raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
 
+          def node_protocol(node):
+              proxy = node.get("proxy_dict") if isinstance(node, dict) else None
+              return str((proxy or {}).get("type") or node.get("type") or "unknown").strip().lower()
+
+          tuic_input_count = sum(link.lower().startswith("tuic://") for link in links)
+          tuic_indices = [i for i, node in enumerate(nodes) if node_protocol(node) == "tuic"]
+          tuic_validation = {
+              "input_links": tuic_input_count,
+              "parsed_nodes": len(tuic_indices),
+              "config_valid": False,
+              "config_exported": 0,
+              "sample_size": 0,
+              "sample_tested": 0,
+              "sample_passed": 0,
+              "sample_failed": 0,
+              "status": "not_present",
+          }
+
+          # TUIC 专项预检：真实解析 -> 导出 Mihomo 配置 -> Mihomo 核心校验 -> DelayTestWorker 实际测速。
+          # 如果本次源数据没有 TUIC，记录为 not_present，不阻断其它协议的正常更新。
+          if tuic_input_count and not tuic_indices:
+              raise SystemExit(
+                  f"TUIC 输入有 {tuic_input_count} 条，但 nodesCatch2 未解析出任何 TUIC 节点；拒绝发布。"
+              )
+
+          app = QApplication.instance() or QApplication([])
+          if tuic_indices:
+              tuic_nodes = [nodes[i] for i in tuic_indices]
+              tuic_yaml, tuic_exported, tuic_skipped = engine.export_clash_yaml_text(
+                  tuic_nodes, return_stats=True, all_nodes=nodes
+              )
+              tuic_validation["config_exported"] = int(tuic_exported)
+              tuic_config = WORK / "tuic-validation.yaml"
+              tuic_config.write_text(tuic_yaml, encoding="utf-8")
+              if tuic_exported != len(tuic_nodes):
+                  raise SystemExit(
+                      f"TUIC 配置导出不完整：解析 {len(tuic_nodes)}，导出 {tuic_exported}，"
+                      f"跳过 {len(tuic_skipped)}；拒绝发布。"
+                  )
+
+              check = subprocess.run(
+                  [MIHOMO, "-t", "-f", str(tuic_config)],
+                  capture_output=True, text=True, timeout=45,
+              )
+              if check.returncode != 0:
+                  detail = (check.stdout + "\n" + check.stderr)[-6000:]
+                  raise SystemExit("Mihomo v1.19.35 TUIC 配置校验失败；拒绝发布：\n" + detail)
+              tuic_validation["config_valid"] = True
+
+              sample_size = min(20, len(tuic_indices))
+              if sample_size == len(tuic_indices):
+                  tuic_sample = list(tuic_indices)
+              elif sample_size == 1:
+                  tuic_sample = [tuic_indices[0]]
+              else:
+                  tuic_sample = sorted({
+                      round(i * (len(tuic_indices) - 1) / (sample_size - 1))
+                      for i in range(sample_size)
+                  })
+              tuic_validation["sample_size"] = len(tuic_sample)
+              tuic_validation["status"] = "running"
+              tuic_sample_results = {}
+
+              tuic_worker = engine.DelayTestWorker(
+                  "mihomo", MIHOMO, nodes, tuic_sample, TEST_URL, TIMEOUT_MS,
+                  min(CONCURRENCY, len(tuic_sample)), default_insecure=True,
+              )
+              def on_tuic_progress(index, state, tip):
+                  tuic_sample_results[index] = {
+                      "delay_ms": int(state) if state > 0 else None,
+                      "reason": str(tip or "")[:300],
+                  }
+                  print(
+                      f"[TUIC 专项测速] {len(tuic_sample_results)}/{len(tuic_sample)} "
+                      f"节点；当前 {nodes[index].get('name', index)}；"
+                      f"{state if state > 0 else tip}",
+                      flush=True,
+                  )
+
+              def on_tuic_done(message):
+                  print(f"[TUIC 专项测速完成] {message}", flush=True)
+                  app.quit()
+
+              tuic_worker.progress_signal.connect(on_tuic_progress)
+              tuic_worker.done_signal.connect(on_tuic_done)
+              tuic_worker.start()
+              app.exec()
+              tuic_worker.wait()
+              tuic_validation["sample_tested"] = len(tuic_sample_results)
+              tuic_validation["sample_passed"] = sum(
+                  1 for item in tuic_sample_results.values() if item["delay_ms"] is not None
+              )
+              tuic_validation["sample_failed"] = (
+                  tuic_validation["sample_tested"] - tuic_validation["sample_passed"]
+              )
+              tuic_validation["status"] = (
+                  "passed" if tuic_validation["sample_tested"] == len(tuic_sample)
+                  and tuic_validation["sample_passed"] > 0 else "failed"
+              )
+              (WORK / "tuic_validation.json").write_text(
+                  json.dumps(
+                      {"summary": tuic_validation, "results": tuic_sample_results},
+                      ensure_ascii=False, indent=2,
+                  ),
+                  encoding="utf-8",
+              )
+              print("[TUIC 专项验证] " + json.dumps(tuic_validation, ensure_ascii=False), flush=True)
+              if tuic_validation["status"] != "passed":
+                  raise SystemExit(
+                      "TUIC 专项实际测速未通过："
+                      f"完成 {tuic_validation['sample_tested']}/{len(tuic_sample)}，"
+                      f"正延迟 {tuic_validation['sample_passed']}；拒绝发布。"
+                  )
+          else:
+              print("[TUIC 专项验证] 本次输入未包含 TUIC 链接，跳过专项测速。", flush=True)
+
           if VALIDATION_ONLY:
               count = min(VALIDATION_LIMIT, len(nodes))
               if count == len(nodes):
@@ -206,6 +323,9 @@ jobs:
           delays = {}
           failures = collections.Counter()
           failure_samples = []
+          protocol_totals = collections.Counter(node_protocol(nodes[i]) for i in indices)
+          protocol_tested = collections.Counter()
+          protocol_passed = collections.Counter()
           event_count = 0
           started = time.monotonic()
           app = QApplication.instance() or QApplication([])
@@ -241,6 +361,24 @@ jobs:
                   "parser": "nodesCatch2.parse_content_to_nodes",
                   "delay_engine": "nodesCatch2.DelayTestWorker + Mihomo",
                   "protocols": parse_stats.get("protocols", {}),
+                  "protocol_test_stats": {
+                      protocol: {
+                          "total": int(protocol_totals.get(protocol, 0)),
+                          "tested": int(protocol_tested.get(protocol, 0)),
+                          "passed": int(protocol_passed.get(protocol, 0)),
+                          "failed": int(protocol_tested.get(protocol, 0) - protocol_passed.get(protocol, 0)),
+                      }
+                      for protocol in sorted(protocol_totals)
+                  },
+                  "tuic": {
+                      "input_links": tuic_input_count,
+                      "parsed_nodes": len(tuic_indices),
+                      "full_run_total": int(protocol_totals.get("tuic", 0)),
+                      "full_run_tested": int(protocol_tested.get("tuic", 0)),
+                      "full_run_passed": int(protocol_passed.get("tuic", 0)),
+                      "full_run_failed": int(protocol_tested.get("tuic", 0) - protocol_passed.get("tuic", 0)),
+                      "validation": tuic_validation,
+                  },
                   "parse_stats": parse_stats,
                   "failure_counts": dict(failures),
                   "failure_samples": failure_samples[-30:],
@@ -256,8 +394,11 @@ jobs:
           def on_progress(index, state, tip):
               global event_count
               event_count += 1
+              protocol = node_protocol(nodes[index])
+              protocol_tested[protocol] += 1
               if state > 0:
                   delays[index] = int(state)
+                  protocol_passed[protocol] += 1
               else:
                   failures[str(tip or f"state_{state}")] += 1
                   if tip and len(failure_samples) < 30:
@@ -305,6 +446,12 @@ jobs:
               output.write(f"unsupported={parse_stats.get('unsupported', 0)}\n")
               output.write(f"parse_invalid={parse_stats.get('invalid', 0)}\n")
               output.write(f"failed={max(0, event_count - len(delays))}\n")
+              output.write(f"tuic_input={tuic_input_count}\n")
+              output.write(f"tuic_parsed={len(tuic_indices)}\n")
+              output.write(f"tuic_validation={tuic_validation['status']}\n")
+              output.write(f"tuic_tested={protocol_tested.get('tuic', 0)}\n")
+              output.write(f"tuic_passed={protocol_passed.get('tuic', 0)}\n")
+              output.write(f"tuic_failed={protocol_tested.get('tuic', 0) - protocol_passed.get('tuic', 0)}\n")
 
           if VALIDATION_ONLY:
               if event_count != len(indices):
@@ -381,6 +528,14 @@ jobs:
               echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
               echo "- Output: sub/large_nodes_available_base64.txt"
             fi
+            echo ""
+            echo "### TUIC 专项验证与测速"
+            echo "- TUIC 输入链接: ${{ steps.mihomo_test.outputs.tuic_input }}"
+            echo "- TUIC 解析节点: ${{ steps.mihomo_test.outputs.tuic_parsed }}"
+            echo "- TUIC 专项验证状态: ${{ steps.mihomo_test.outputs.tuic_validation }}"
+            echo "- TUIC 全量测速: ${{ steps.mihomo_test.outputs.tuic_tested }} / ${{ steps.mihomo_test.outputs.tuic_parsed }}"
+            echo "- TUIC 正延迟: ${{ steps.mihomo_test.outputs.tuic_passed }}"
+            echo "- TUIC 失败: ${{ steps.mihomo_test.outputs.tuic_failed }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload diagnostic artifacts
@@ -392,6 +547,8 @@ jobs:
             work/large-node-test/merged_nodes.txt
             work/large-node-test/available_nodes.txt
             work/large-node-test/mihomo_stats.json
+            work/large-node-test/tuic-validation.yaml
+            work/large-node-test/tuic_validation.json
             work/large-node-test/subconverter.log
             work/large-node-test/converted-*.yaml
             work/large-node-test/mihomo-batch-*/nodes.yaml
