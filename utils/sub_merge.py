@@ -2858,7 +2858,9 @@ class merge:
                 state = 'implicit'
             elif protocol in ('socks5', 'socks') and (
                 proxy.get('skip-cert-verify') or proxy.get('insecure')
-            ) and not present[:3] and not proxy.get('client-fingerprint'):
+            ) and not any(proxy.get(key) for key in (
+                'servername', 'sni', 'alpn', 'client-fingerprint'
+            )):
                 return 'inactive:' + '+'.join(
                     key for key in ('skip-cert-verify', 'insecure')
                     if proxy.get(key) not in (None, '', False, [])
