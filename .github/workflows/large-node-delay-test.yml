@@ -264,13 +264,32 @@ jobs:
               sample_size = min(20, len(tuic_indices))
               if sample_size == len(tuic_indices):
                   tuic_sample = list(tuic_indices)
-              elif sample_size == 1:
-                  tuic_sample = [tuic_indices[0]]
               else:
-                  tuic_sample = sorted({
+                  # 先在 TUIC 索引列表中均匀选择“位置”，再映射回 nodes 的真实索引。
+                  # 不能把 0..len(tuic_indices)-1 直接传给 DelayTestWorker，
+                  # 因为 nodes 是多协议混合列表，前 N 个节点不一定是 TUIC。
+                  sample_positions = sorted({
                       round(i * (len(tuic_indices) - 1) / (sample_size - 1))
                       for i in range(sample_size)
-                  })
+                  }) if sample_size > 1 else [0]
+                  tuic_sample = [tuic_indices[pos] for pos in sample_positions]
+
+              # 硬性保护：专项抽样中每一个节点都必须确实是 TUIC。
+              wrong_types = [
+                  (idx, node_protocol(nodes[idx]))
+                  for idx in tuic_sample
+                  if node_protocol(nodes[idx]) != "tuic"
+              ]
+              if len(tuic_sample) != sample_size or wrong_types:
+                  raise SystemExit(
+                      "TUIC 专项抽样索引校验失败："
+                      f"期望 {sample_size}，实际 {len(tuic_sample)}，"
+                      f"非 TUIC 节点 {wrong_types[:10]}；拒绝测速和发布。"
+                  )
+              print(
+                  f"[TUIC 抽样校验] 已确认 {len(tuic_sample)} 个抽样索引全部指向 TUIC 节点。",
+                  flush=True,
+              )
               tuic_validation["sample_size"] = len(tuic_sample)
               tuic_validation["status"] = "running"
               tuic_sample_results = {}
