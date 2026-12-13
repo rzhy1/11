@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 3
+Total failures: 4
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -40,7 +40,27 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[3] Protocol: vmess
+[3] Protocol: hysteria2
+Reason: hysteria2_tls_cannot_be_disabled
+TLS diagnostic: disabled:sni+skip-cert-verify
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: D🔴🇩🇪hos[🤖💬🔮🧩]_dokng.com_a0bd42d4
+Original YAML proxy (sensitive values redacted; network preserved):
+auth: '[REDACTED]'
+name: D🔴🇩🇪hos[🤖💬🔮🧩]_dokng.com_a0bd42d4
+password: '[REDACTED]'
+port: 443
+server: '[REDACTED]'
+skip-cert-verify: true
+sni: '[REDACTED]'
+tls: false
+type: hysteria2
+udp: true
+x-toolall-mihomo: true
+
+========================================================================
+[4] Protocol: vmess
 Reason: vmess_missing_grpc_service_name
 TLS diagnostic: enabled:no-options
 Source ID: 48
