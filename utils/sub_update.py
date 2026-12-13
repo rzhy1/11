@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import requests
+import base64
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -241,7 +242,9 @@ class update:
                 if update_method == 'change_date':
                     new_url = self.change_date(sub_id, current_url)
                 elif update_method == 'page_release':
-                    new_url = self.find_link(sub_id, current_url)
+                    new_url = self.find_link(
+                        sub_id, current_url, sub.get('fallback_url')
+                    )
                 elif update_method == 'today_query_date':
                     new_url = self.today_query_date(current_url)
                 else:
@@ -432,7 +435,66 @@ class update:
 
         return current_url
 
-    def find_link(self, sub_id, current_url):
+    @staticmethod
+    def _contains_supported_share_links(content):
+        """Accept a subscription only when it contains at least one recognizable share URI."""
+        if not isinstance(content, bytes) or not content:
+            return False
+        try:
+            text = content.decode('utf-8-sig').strip()
+        except UnicodeDecodeError:
+            return False
+        if not text:
+            return False
+
+        share_line = re.compile(
+            r'^(?:vless|vmess|trojan|ss|ssr|hysteria|hysteria2|hy2|tuic|socks|socks5|wireguard)://\S+',
+            re.IGNORECASE,
+        )
+
+        def has_share_uri(value):
+            return any(
+                share_line.match(line.strip())
+                for line in value.splitlines()
+                if line.strip() and not line.lstrip().startswith('#')
+            )
+
+        if has_share_uri(text):
+            return True
+
+        compact = ''.join(text.split())
+        if not compact or not re.fullmatch(r'[A-Za-z0-9+/=_-]+', compact):
+            return False
+        try:
+            decoded = base64.b64decode(
+                compact + ('=' * (-len(compact) % 4)),
+                altchars=b'-_',
+                validate=True,
+            )
+            decoded_text = decoded.decode('utf-8-sig')
+        except (ValueError, UnicodeDecodeError):
+            return False
+        return has_share_uri(decoded_text)
+
+    def _subscription_url_has_nodes(self, url):
+        """Download and validate ID18 content instead of treating HTTP 200 as success."""
+        try:
+            status_code, _, content = self._safe_get_bytes(
+                url,
+                headers=self.DEFAULT_HEADERS,
+                timeout=(5, 15),
+                max_bytes=self.MAX_DOWNLOAD_BYTES,
+                check_ssrf=True,
+            )
+            if status_code != 200 or not self._contains_supported_share_links(content):
+                print(f"ID 18 subscription is empty or has no valid share links: {url}")
+                return False
+            return True
+        except Exception as e:
+            print(f"ID 18 subscription validation failed for {url}: {e}")
+            return False
+
+    def find_link(self, sub_id, current_url, fallback_url=None):
         session = self._get_session()
         github_headers = {
             **self.DEFAULT_HEADERS,
@@ -440,25 +502,37 @@ class update:
         }
 
         if sub_id == 18:
+            latest_url = None
             try:
                 api_url = "https://api.github.com/repos/free-nodes/v2rayfree/contents/"
                 resp = session.get(api_url, headers=github_headers, timeout=(5, 15))
                 resp.raise_for_status()
                 res_json = resp.json()
-                if not isinstance(res_json, list):
-                    return current_url
-                target_files = [
-                    f for f in res_json
-                    if isinstance(f, dict)
-                    and f.get('type') == 'file'
-                    and str(f.get('name', '')).startswith('v')
-                    and f.get('download_url')
-                ]
-                if target_files:
-                    target_files.sort(key=lambda x: x['name'], reverse=True)
-                    return target_files[0]['download_url']
+                if isinstance(res_json, list):
+                    target_files = [
+                        f for f in res_json
+                        if isinstance(f, dict)
+                        and f.get('type') == 'file'
+                        and str(f.get('name', '')).startswith('v')
+                        and f.get('download_url')
+                    ]
+                    if target_files:
+                        target_files.sort(key=lambda x: x['name'], reverse=True)
+                        latest_url = target_files[0]['download_url']
             except Exception as e:
                 print(f"ID 18 获取最新链接失败: {e}")
+
+            # Only the newest dated file is considered. An empty/invalid newest file
+            # must not silently fall back to an older daily snapshot.
+            if latest_url and self._subscription_url_has_nodes(latest_url):
+                print(f"ID 18 使用最新每日订阅: {latest_url}")
+                return latest_url
+
+            if fallback_url and self._subscription_url_has_nodes(fallback_url):
+                print(f"ID 18 每日订阅不可用，切换永久备用订阅: {fallback_url}")
+                return fallback_url
+
+            print("ID 18 每日订阅和永久备用订阅均未通过内容校验，保留当前地址。")
             return current_url
 
         if sub_id == 33:
