@@ -66,7 +66,7 @@
     "id": 7,
     "remarks": "https://clashfreenode.com/",
     "site": "https://clashfreenode.com/",
-    "url": "https://nodebus.net/cfn/e4298786935bbab5/20261212-v2ray.txt",
+    "url": "https://nodebus.net/cfn/ee2d47f89154eefd/20261213-v2ray.txt",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
@@ -165,7 +165,7 @@
     "id": 18,
     "remarks": "⭐github.com",
     "site": "https://github.com/aiboboxx/v2rayfree",
-    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261212",
+    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261213",
     "update_method": "page_release",
     "type": "subscription",
     "enabled": true
@@ -255,7 +255,7 @@
     "id": 28,
     "remarks": "www.cfmem.com",
     "site": "https://www.cfmem.com/",
-    "url": "https://nodebuf.com/node-sub/7646ffb81445266bd408ed698db3297ced5c32743029efd7a89b273c893f9ed4/v2ray",
+    "url": "https://nodebuf.com/node-sub/1654f044260dc84524729b90419e9526434a8645dfd58c8b458fa69455688462/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
