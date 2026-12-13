@@ -165,7 +165,7 @@
     "id": 18,
     "remarks": "⭐github.com",
     "site": "https://github.com/free-nodes/v2rayfree",
-    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261213",
+    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/refs/heads/main/sub",
     "update_method": "page_release",
     "type": "subscription",
     "enabled": true,
