@@ -93,5 +93,68 @@ class CfmemSubscriptionUpdateTests(unittest.TestCase):
         self.assertEqual(session.get.call_count, 1)
 
 
+    def test_id18_rejects_empty_subscription_content(self):
+        url = "https://example.com/empty"
+        self.updater._safe_get_bytes = Mock(return_value=(200, url, b""))
+        self.assertFalse(self.updater._subscription_url_has_nodes(url))
+
+    def test_id18_rejects_invalid_subscription_content(self):
+        url = "https://example.com/invalid"
+        self.updater._safe_get_bytes = Mock(
+            return_value=(200, url, b"<html>not a subscription</html>")
+        )
+        self.assertFalse(self.updater._subscription_url_has_nodes(url))
+
+    def test_id18_accepts_base64_subscription_with_share_links(self):
+        import base64
+
+        url = "https://example.com/sub"
+        payload = base64.b64encode(
+            b"vless://12345678-1234-1234-1234-123456789abc@example.com:443#node"
+        )
+        self.updater._safe_get_bytes = Mock(return_value=(200, url, payload))
+        self.assertTrue(self.updater._subscription_url_has_nodes(url))
+
+    @staticmethod
+    def id18_api_session(latest_url):
+        response = Mock()
+        response.raise_for_status = Mock()
+        response.json.return_value = [{
+            "type": "file",
+            "name": "v20261213",
+            "download_url": latest_url,
+        }]
+        session = Mock()
+        session.get.return_value = response
+        return session
+
+    def test_id18_uses_permanent_fallback_when_latest_daily_file_is_invalid(self):
+        daily_url = "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261213"
+        fallback_url = "https://raw.githubusercontent.com/free-nodes/v2rayfree/refs/heads/main/sub"
+        self.updater._get_session = Mock(return_value=self.id18_api_session(daily_url))
+        self.updater._subscription_url_has_nodes = Mock(side_effect=[False, True])
+
+        result = self.updater.find_link(18, "https://old.example/daily", fallback_url)
+
+        self.assertEqual(result, fallback_url)
+        self.assertEqual(
+            self.updater._subscription_url_has_nodes.call_args_list,
+            [unittest.mock.call(daily_url), unittest.mock.call(fallback_url)],
+        )
+
+    def test_id18_recovers_to_daily_source_when_latest_file_becomes_valid(self):
+        daily_url = "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261213"
+        fallback_url = "https://raw.githubusercontent.com/free-nodes/v2rayfree/refs/heads/main/sub"
+        self.updater._get_session = Mock(return_value=self.id18_api_session(daily_url))
+        self.updater._subscription_url_has_nodes = Mock(side_effect=[False, True, True])
+
+        first_result = self.updater.find_link(18, "https://old.example/daily", fallback_url)
+        second_result = self.updater.find_link(18, first_result, fallback_url)
+
+        self.assertEqual(first_result, fallback_url)
+        self.assertEqual(second_result, daily_url)
+        self.assertEqual(self.updater._subscription_url_has_nodes.call_count, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
