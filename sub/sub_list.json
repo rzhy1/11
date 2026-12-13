@@ -164,11 +164,12 @@
   {
     "id": 18,
     "remarks": "⭐github.com",
-    "site": "https://github.com/aiboboxx/v2rayfree",
+    "site": "https://github.com/free-nodes/v2rayfree",
     "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261213",
     "update_method": "page_release",
     "type": "subscription",
-    "enabled": true
+    "enabled": true,
+    "fallback_url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/refs/heads/main/sub"
   },
   {
     "id": 19,
