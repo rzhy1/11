@@ -448,7 +448,7 @@ class update:
             return False
 
         share_line = re.compile(
-            r'^(?:vless|vmess|trojan|ss|ssr|hysteria|hysteria2|hy2|tuic|socks|socks5|wireguard)://\\S+
+            r'^(?:vless|vmess|trojan|ss|ssr|hysteria|hysteria2|hy2|tuic|socks|socks5|wireguard)://\S+
         if sub_id == 33:
             url_update = 'https://v2cross.com/archives/1884'
             try:
