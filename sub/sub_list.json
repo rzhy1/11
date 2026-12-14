@@ -66,7 +66,7 @@
     "id": 7,
     "remarks": "https://clashfreenode.com/",
     "site": "https://clashfreenode.com/",
-    "url": "https://nodebus.net/cfn/ee2d47f89154eefd/20261213-v2ray.txt",
+    "url": "https://nodebus.net/cfn/0126ea49889bc52c/20261214-v2ray.txt",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
@@ -256,7 +256,7 @@
     "id": 28,
     "remarks": "www.cfmem.com",
     "site": "https://www.cfmem.com/",
-    "url": "https://nodebuf.com/node-sub/c75eefe7194f184fb95a16ce64ec86956f2e6e82a3640c119964cafaa4cda6d1/v2ray",
+    "url": "https://nodebuf.com/node-sub/685efb3c696eaab9788186b0dec1bce9c1817313c0c42f32ec0f3ea865a7ce98/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
