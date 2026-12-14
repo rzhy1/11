@@ -61,17 +61,17 @@ x-toolall-mihomo: true
 
 ========================================================================
 [4] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: DE 🇩🇪 | @Raydikalx | C98D79
+Node name: Global 🌐 | @Raydikalx | D9068D
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: DE 🇩🇪 | @Raydikalx | C98D79
-network: xhttp
-port: 442
+name: Global 🌐 | @Raydikalx | D9068D
+network: grpc
+port: 41787
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: true

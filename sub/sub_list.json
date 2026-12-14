@@ -256,7 +256,7 @@
     "id": 28,
     "remarks": "www.cfmem.com",
     "site": "https://www.cfmem.com/",
-    "url": "https://nodebuf.com/node-sub/685efb3c696eaab9788186b0dec1bce9c1817313c0c42f32ec0f3ea865a7ce98/v2ray",
+    "url": "https://nodebuf.com/node-sub/0eacbbfa12869b6730347b13e43ff5fc0e0a61db1ed337d576562ec68e1908d5/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true
@@ -480,7 +480,7 @@
     "id": 51,
     "remarks": "Clash Meta 新发现节点（仅收集 V2Ray TXT）",
     "site": "https://clash-meta.github.io/newly-discovered-nodes/index.html",
-    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-14",
+    "url": "https://clash-meta.github.io/newly-discovered-nodes/index.html?date=2026-12-15",
     "update_method": "today_query_date",
     "type": "clash_meta_newly_discovered_txt",
     "enabled": true,
