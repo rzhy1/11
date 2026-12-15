@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 4
+Total failures: 6
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -40,27 +40,73 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[3] Protocol: hysteria2
-Reason: hysteria2_tls_cannot_be_disabled
-TLS diagnostic: disabled:sni+skip-cert-verify
+[3] Protocol: tuic
+Reason: missing_tuic_auth
+TLS diagnostic: implicit:servername+sni+alpn
 Source ID: 42
 Source remarks: ⭐github.com
-Node name: D🔴🇩🇪hos[🤖💬🔮🧩]_dokng.com_a0bd42d4
+Node name: 🇺🇸_美国 (4)
 Original YAML proxy (sensitive values redacted; network preserved):
-auth: '[REDACTED]'
-name: D🔴🇩🇪hos[🤖💬🔮🧩]_dokng.com_a0bd42d4
-password: '[REDACTED]'
-port: 443
+type: tuic
+name: 🇺🇸_美国 (4)
 server: '[REDACTED]'
-skip-cert-verify: true
-sni: '[REDACTED]'
-tls: false
-type: hysteria2
+port: 33556
+uuid: '[REDACTED]'
 udp: true
-x-toolall-mihomo: true
+servername: '[REDACTED]'
+sni: '[REDACTED]'
+skip-cert-verify: false
+alpn:
+- h3
+congestion-controller: bbr
+udp-relay-mode: native
 
 ========================================================================
-[4] Protocol: vmess
+[4] Protocol: vless
+Reason: vless_unsupported_packet_encoding
+TLS diagnostic: enabled:servername+client-fingerprint
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 尼日尔_Niamey_01
+Original YAML proxy (sensitive values redacted; network preserved):
+type: vless
+server: '[REDACTED]'
+port: 443
+udp: true
+uuid: '[REDACTED]'
+packet-encoding: none
+tls: true
+reality-opts:
+  public-key: N9wHuvC1zMMFD704if4BR6IkKfSXDSraM4QvDs6Dk2k
+  short-id: 5d790b096b251cd7
+client-fingerprint: firefox
+servername: '[REDACTED]'
+name: 尼日尔_Niamey_01
+
+========================================================================
+[5] Protocol: vless
+Reason: vless_unsupported_packet_encoding
+TLS diagnostic: enabled:servername+client-fingerprint
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 荷兰_林堡省_01
+Original YAML proxy (sensitive values redacted; network preserved):
+type: vless
+server: '[REDACTED]'
+port: 443
+udp: true
+uuid: '[REDACTED]'
+packet-encoding: none
+tls: true
+reality-opts:
+  public-key: 9e1s10bsHZ6Vj7yNyMOvwi0M-94A8REhBIOke_zJFRY
+  short-id: e1fe01eaac657173
+client-fingerprint: firefox
+servername: '[REDACTED]'
+name: 荷兰_林堡省_01
+
+========================================================================
+[6] Protocol: vmess
 Reason: vmess_missing_grpc_service_name
 TLS diagnostic: enabled:no-options
 Source ID: 48
