@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 11
+Total failures: 10
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -80,31 +80,12 @@ congestion-controller: bbr
 udp-relay-mode: native
 
 ========================================================================
-[5] Protocol: socks5
-Reason: incomplete_socks5_auth
-TLS diagnostic: inactive:skip-cert-verify
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: D🔴🇰🇷hos[🤖💬🔮🎵]_dokng.com_d34bfb48
-Original YAML proxy (sensitive values redacted; network preserved):
-name: D🔴🇰🇷hos[🤖💬🔮🎵]_dokng.com_d34bfb48
-password: '[REDACTED]'
-port: 1090
-server: '[REDACTED]'
-skip-cert-verify: true
-sub_tag: K001-260618
-type: socks5
-udp: true
-username: '[REDACTED]'
-x-toolall-mihomo: true
-
-========================================================================
-[6] Protocol: vless
+[5] Protocol: vless
 Reason: vless_unsupported_packet_encoding
 TLS diagnostic: enabled:servername+client-fingerprint
 Source ID: 42
 Source remarks: ⭐github.com
-Node name: 俄罗斯联邦_Moscow_02
+Node name: 俄罗斯_Moscow_05
 Original YAML proxy (sensitive values redacted; network preserved):
 type: vless
 server: '[REDACTED]'
@@ -114,19 +95,19 @@ uuid: '[REDACTED]'
 packet-encoding: none
 tls: true
 reality-opts:
-  public-key: Xvy11cxX-uOLKEGpc7l-UMGuyNDPqh7xfknjsurMs24
-  short-id: ec25ece1e3a2ca63
-client-fingerprint: firefox
+  public-key: I-cI3okOx4SiWx96IJOm9T0EZV-MX_7NwZ4DeKS1WDo
+  short-id: 0b7a02ad3ef5b4e3
+client-fingerprint: chrome
 servername: '[REDACTED]'
-name: 俄罗斯联邦_Moscow_02
+name: 俄罗斯_Moscow_05
 
 ========================================================================
-[7] Protocol: vless
+[6] Protocol: vless
 Reason: vless_unsupported_packet_encoding
 TLS diagnostic: enabled:servername+client-fingerprint
 Source ID: 42
 Source remarks: ⭐github.com
-Node name: 德国_黑森州_01
+Node name: 德国_黑森州_02
 Original YAML proxy (sensitive values redacted; network preserved):
 type: vless
 server: '[REDACTED]'
@@ -143,7 +124,29 @@ servername: '[REDACTED]'
 network: grpc
 grpc-opts:
   grpc-service-name: 99f2107b03f8
-name: 德国_黑森州_01
+name: 德国_黑森州_02
+
+========================================================================
+[7] Protocol: vless
+Reason: vless_unsupported_packet_encoding
+TLS diagnostic: enabled:servername+client-fingerprint
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 立陶宛_维尔纽斯县_01
+Original YAML proxy (sensitive values redacted; network preserved):
+type: vless
+server: '[REDACTED]'
+port: 443
+udp: true
+uuid: '[REDACTED]'
+packet-encoding: none
+tls: true
+reality-opts:
+  public-key: I-cI3okOx4SiWx96IJOm9T0EZV-MX_7NwZ4DeKS1WDo
+  short-id: 0b7a02ad3ef5b4e3
+client-fingerprint: firefox
+servername: '[REDACTED]'
+name: 立陶宛_维尔纽斯县_01
 
 ========================================================================
 [8] Protocol: vless
@@ -173,7 +176,7 @@ Reason: vless_unsupported_packet_encoding
 TLS diagnostic: enabled:servername+client-fingerprint
 Source ID: 42
 Source remarks: ⭐github.com
-Node name: 荷兰_林堡省_04
+Node name: 荷兰_林堡省_03
 Original YAML proxy (sensitive values redacted; network preserved):
 type: vless
 server: '[REDACTED]'
@@ -192,41 +195,23 @@ xhttp-opts:
   path: /0616f2d729aa
   host: '[REDACTED]'
   mode: auto
-name: 荷兰_林堡省_04
+name: 荷兰_林堡省_03
 
 ========================================================================
 [10] Protocol: vmess
-Reason: vmess_missing_grpc_service_name
-TLS diagnostic: enabled:no-options
+Reason: vmess_unsupported_network
+TLS diagnostic: enabled:servername
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: Global 🌐 | @Raydikalx | D9068D
+Node name: DE 🇩🇪 | @Raydikalx | 735D8B
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: Global 🌐 | @Raydikalx | D9068D
-network: grpc
-port: 41787
+name: DE 🇩🇪 | @Raydikalx | 735D8B
+network: xhttp
+port: 442
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: true
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[11] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: LV 🇱🇻 | @Raydikalx | CECC62
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: LV 🇱🇻 | @Raydikalx | CECC62
-network: xhttp
-port: 40864
-server: '[REDACTED]'
-tls: false
 type: vmess
 uuid: '[REDACTED]'
