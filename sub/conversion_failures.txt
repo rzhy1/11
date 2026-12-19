@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 6
+Total failures: 3
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -56,71 +56,3 @@ sub_tag: K001-260618
 type: socks5
 username: '[REDACTED]'
 udp: true
-
-========================================================================
-[4] Protocol: vless
-Reason: vless_unsupported_packet_encoding
-TLS diagnostic: enabled:servername+client-fingerprint
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: 荷兰_林堡省_01
-Original YAML proxy (sensitive values redacted; network preserved):
-type: vless
-server: '[REDACTED]'
-port: 443
-udp: true
-uuid: '[REDACTED]'
-packet-encoding: none
-tls: true
-reality-opts:
-  public-key: dtO7khFLUkpFDQOtNzo4Th4hJKLoPSY2VtD_9k4Hgiw
-  short-id: 7b2b1a14a6e0630d
-client-fingerprint: chrome
-servername: '[REDACTED]'
-network: xhttp
-xhttp-opts:
-  path: /0616f2d729aa
-  host: '[REDACTED]'
-  mode: auto
-name: 荷兰_林堡省_01
-
-========================================================================
-[5] Protocol: vless
-Reason: vless_unsupported_packet_encoding
-TLS diagnostic: enabled:servername+client-fingerprint
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: 荷兰_林堡省_03
-Original YAML proxy (sensitive values redacted; network preserved):
-type: vless
-server: '[REDACTED]'
-port: 443
-udp: true
-uuid: '[REDACTED]'
-packet-encoding: none
-tls: true
-reality-opts:
-  public-key: 9e1s10bsHZ6Vj7yNyMOvwi0M-94A8REhBIOke_zJFRY
-  short-id: e1fe01eaac657173
-client-fingerprint: firefox
-servername: '[REDACTED]'
-name: 荷兰_林堡省_03
-
-========================================================================
-[6] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: DE 🇩🇪 | @Raydikalx | 6E4EA2
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: DE 🇩🇪 | @Raydikalx | 6E4EA2
-network: xhttp
-port: 285
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
