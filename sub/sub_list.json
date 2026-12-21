@@ -165,7 +165,7 @@
     "id": 18,
     "remarks": "⭐github.com",
     "site": "https://github.com/free-nodes/v2rayfree",
-    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261220",
+    "url": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/v20261221",
     "update_method": "page_release",
     "type": "subscription",
     "enabled": true,
@@ -256,7 +256,7 @@
     "id": 28,
     "remarks": "www.cfmem.com",
     "site": "https://www.cfmem.com/",
-    "url": "https://nodebuf.com/node-sub/fba1db7c9edaa954385932c118508801b9f688c53a17182fba0964c01ec26b39/v2ray",
+    "url": "https://nodebuf.com/node-sub/1ae58ec4d7d4cb34af694947624bc3511487799034dee1841ca36d256e73796d/v2ray",
     "update_method": "change_date",
     "type": "subscription",
     "enabled": true

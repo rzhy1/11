@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 5
+Total failures: 4
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -40,58 +40,41 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[3] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | 65FA1A
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: US 🇺🇸 | @Raydikalx | 65FA1A
-network: xhttp
-port: 443
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[4] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: 未知32
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: 未知32
-network: xhttp
-port: 285
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[5] Protocol: trojan
+[3] Protocol: trojan
 Reason: trojan_unsupported_transport_or_option
 TLS diagnostic: implicit:sni+client-fingerprint
-Source ID: 48
+Source ID: 42
 Source remarks: ⭐github.com
-Node name: 🇩🇪DE_5|1.4MB/s
+Node name: 🇩🇪DE_102|440KB/s|A004-260618 [9539556f4d9f]
 Original YAML proxy (sensitive values redacted; network preserved):
+name: 🇩🇪DE_102|440KB/s|A004-260618 [9539556f4d9f]
 client-fingerprint: chrome
-name: 🇩🇪DE_5|1.4MB/s
 network: raw
 password: '[REDACTED]'
 port: 20003
 server: '[REDACTED]'
 skip-cert-verify: false
 sni: '[REDACTED]'
+sub_tag: A004-260618
+type: trojan
+udp: true
+
+========================================================================
+[4] Protocol: trojan
+Reason: trojan_unsupported_transport_or_option
+TLS diagnostic: implicit:sni+client-fingerprint
+Source ID: 42
+Source remarks: ⭐github.com
+Node name: 🇩🇪DE_193|477KB/s|A004-260618 [941f6ab45c22]
+Original YAML proxy (sensitive values redacted; network preserved):
+name: 🇩🇪DE_193|477KB/s|A004-260618 [941f6ab45c22]
+client-fingerprint: chrome
+network: raw
+password: '[REDACTED]'
+port: 20003
+server: '[REDACTED]'
+skip-cert-verify: false
+sni: '[REDACTED]'
+sub_tag: A004-260618
 type: trojan
 udp: true
