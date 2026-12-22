@@ -209,7 +209,7 @@ jobs:
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
           TEST_URL = "http://connect.rom.miui.com/generate_204"
-          TIMEOUT_MS = 6000
+          TIMEOUT_MS = 3000
           CONCURRENCY = 500
           VALIDATION_ONLY = False
           VALIDATION_LIMIT = 1000
