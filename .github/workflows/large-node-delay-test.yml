@@ -201,7 +201,11 @@ jobs:
           ])
           if len(probe_nodes) != 2 or probe_stats["removed"] != 1:
               raise RuntimeError(f"Desktop-equivalent dedup self-test failed: {probe_stats}")
-          print("[去重适配器自检] 3 个样例移除 1 个重复，保留 2 个不同配置；通过", flush=True)
+          print(
+              f"[去重适配器自检] 输入 3，实际移除 {probe_stats['removed']}，"
+              f"实际保留 {len(probe_nodes)}；预期移除 1、保留 2；通过",
+              flush=True,
+          )
 
 
           INPUT = Path("work/large-node-test/merged_nodes.txt")
@@ -209,8 +213,8 @@ jobs:
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
           TEST_URL = "http://connectivitycheck.platform.hihonorcloud.com/generate_204"
-          TIMEOUT_MS = 3000
-          CONCURRENCY = 500
+          TIMEOUT_MS = 6000
+          CONCURRENCY = 200
           VALIDATION_ONLY = False
           VALIDATION_LIMIT = 1000
 
