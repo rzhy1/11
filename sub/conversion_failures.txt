@@ -103,20 +103,20 @@ name: 以色列_特拉维夫区_02
 
 ========================================================================
 [6] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
+Reason: vmess_missing_grpc_service_name
+TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | AB80E0
+Node name: Global 🌐 | @Raydikalx | 18515F
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: US 🇺🇸 | @Raydikalx | AB80E0
-network: xhttp
-port: 80
+name: Global 🌐 | @Raydikalx | 18515F
+network: grpc
+port: 41787
 server: '[REDACTED]'
 servername: '[REDACTED]'
-tls: false
+tls: true
 type: vmess
 uuid: '[REDACTED]'
 
@@ -126,13 +126,13 @@ Reason: vmess_missing_grpc_service_name
 TLS diagnostic: enabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | E52E8A
+Node name: US 🇺🇸 | @Raydikalx | 6925F4
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: US 🇺🇸 | @Raydikalx | E52E8A
+name: US 🇺🇸 | @Raydikalx | 6925F4
 network: grpc
-port: 46994
+port: 29199
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: true
