@@ -11037,6 +11037,54 @@ class NodeCatchWindow(QMainWindow):
         super().closeEvent(event)
 
 
+
+class _HeadlessDedupTableModel:
+    """为桌面版 deduplicate() 提供最小的、无 Qt 视图依赖的行索引模型。"""
+    def __init__(self, count):
+        self.order = list(range(count))
+
+
+class _HeadlessDedupAdapter:
+    """把 NodeCatchWindow.deduplicate() 所需的 GUI 状态收敛为无界面适配器。"""
+    def __init__(self, nodes):
+        self.nodes = list(nodes)
+        self.table_model = _HeadlessDedupTableModel(len(self.nodes))
+        self.save_worker = None
+        self.last_status = ""
+
+    def _task_running(self):
+        return False
+
+    def _reload_nodes_preserving_sort(self, new_nodes):
+        self.nodes = list(new_nodes)
+        self.table_model.order = list(range(len(self.nodes)))
+
+    def set_dirty(self, _dirty):
+        pass
+
+    def show_temp_status(self, message, _duration=0):
+        self.last_status = str(message)
+
+
+def deduplicate_nodes(nodes):
+    """无 GUI 调用桌面版同一 deduplicate() 实现，返回 (节点列表, 统计信息)。
+
+    适配器只提供节点列表、全量行顺序及 GUI 回调桩；配置规范化、
+    指纹计算、链式代理依赖解析和安全删除判断全部由
+    NodeCatchWindow.deduplicate() 执行，不在 CI 中维护第二套算法。
+    """
+    adapter = _HeadlessDedupAdapter(nodes)
+    input_count = len(adapter.nodes)
+    NodeCatchWindow.deduplicate(adapter)
+    retained_count = len(adapter.nodes)
+    return adapter.nodes, {
+        "input": input_count,
+        "removed": input_count - retained_count,
+        "retained": retained_count,
+        "message": adapter.last_status,
+        "implementation": "NodeCatchWindow.deduplicate",
+    }
+
 if __name__ == '__main__':
     _install_exception_hooks()
     app = QApplication(sys.argv)
