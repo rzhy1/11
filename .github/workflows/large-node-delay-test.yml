@@ -276,6 +276,12 @@ jobs:
               raise SystemExit(
                   "Publish-format compatibility check failed: exported share links parsed to zero nodes"
               )
+          if len(roundtrip_nodes) != len(export_links):
+              raise SystemExit(
+                  "Publish-format compatibility check lost or changed records: "
+                  f"exported {len(export_links)} unique links, reparsed {len(roundtrip_nodes)} nodes; "
+                  f"parser_stats={roundtrip_parse_stats}"
+              )
 
           nodes, compatibility_dedup_stats = engine.deduplicate_nodes(roundtrip_nodes)
           compatibility_duplicates_removed = compatibility_dedup_stats["removed"]
