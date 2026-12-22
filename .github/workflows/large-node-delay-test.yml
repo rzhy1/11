@@ -276,6 +276,50 @@ jobs:
               raise SystemExit(
                   "Publish-format compatibility check failed: exported share links parsed to zero nodes"
               )
+
+          # 无效源记录（如无密码的 hy2、vless://ID）不能进入 Mihomo，
+          # 也不能因为它们阻断整个批次。只允许依据解析器明确报告的 failed_samples
+          # 精确剔除；若样本数与 invalid 数不一致则停止，绝不猜测或批量丢弃。
+          invalid_count = int(roundtrip_parse_stats.get("invalid", 0) or 0)
+          failed_samples = roundtrip_parse_stats.get("failed_samples", []) or []
+          if invalid_count:
+              failed_links = {
+                  str(item.get("link") or "")
+                  for item in failed_samples
+                  if isinstance(item, dict) and item.get("link")
+              }
+              if len(failed_links) != invalid_count:
+                  raise SystemExit(
+                      "Publish-format compatibility check found invalid records but cannot "
+                      "identify every exact source link safely: "
+                      f"invalid={invalid_count}, identified={len(failed_links)}"
+                  )
+              before_invalid_filter = len(export_links)
+              export_links = [link for link in export_links if link not in failed_links]
+              if len(export_links) != before_invalid_filter - invalid_count:
+                  raise SystemExit(
+                      "Invalid-link filtering count mismatch; refusing to continue"
+                  )
+              print(
+                  "[发布格式无效记录隔离] "
+                  f"明确识别并排除 {invalid_count} 条无法解析的源记录；"
+                  f"原因统计 {roundtrip_parse_stats.get('failed_protocols', {})}。"
+                  "这些记录不具备可测速的有效连接配置。",
+                  flush=True,
+              )
+              if not export_links:
+                  raise SystemExit("No valid share links remain after invalid-record isolation")
+              roundtrip_text = "\\n".join(export_links)
+              roundtrip_nodes = engine.parse_content_to_nodes(
+                  roundtrip_text, default_insecure=True
+              )
+              roundtrip_parse_stats = engine.get_parse_stats()
+
+          if int(roundtrip_parse_stats.get("invalid", 0) or 0) != 0:
+              raise SystemExit(
+                  "Publish-format compatibility check still has invalid records after isolation: "
+                  f"{roundtrip_parse_stats}"
+              )
           if len(roundtrip_nodes) != len(export_links):
               raise SystemExit(
                   "Publish-format compatibility check lost or changed records: "
@@ -299,8 +343,9 @@ jobs:
           print(
               "[发布格式兼容性检查] "
               f"首轮去重后 {initial_dedup_retained}；"
-              f"可导出分享链接 {len(export_links)}；"
+              f"有效可导出分享链接 {len(export_links)}；"
               f"不可导出（含链式代理）{unexportable_before_test}；"
+              f"无效分享记录隔离 {invalid_count}；"
               f"重新解析 {len(roundtrip_nodes)}；"
               f"格式转换后再次识别重复 {compatibility_duplicates_removed}；"
               f"测速前最终保留 {len(nodes)}",
