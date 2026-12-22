@@ -413,6 +413,20 @@ jobs:
           protocol_counts = collections.Counter()
           for source_stats in (link_parse_stats, yaml_parse_stats):
               protocol_counts.update(source_stats.get("protocols", {}) or {})
+          parsed_input_total = len(link_nodes) + len(yaml_nodes)
+          total_removed_before_test = (
+              semantic_removed
+              + unexportable_before_test
+              + export_duplicate_links_removed
+              + invalid_count
+              + compatibility_duplicates_removed
+          )
+          if parsed_input_total - total_removed_before_test != len(nodes):
+              raise RuntimeError(
+                  "End-to-end node accounting mismatch: "
+                  f"input={parsed_input_total}, removed={total_removed_before_test}, "
+                  f"retained={len(nodes)}, calculated={parsed_input_total - total_removed_before_test}"
+              )
           parse_stats = {
               "link_source": link_parse_stats,
               "yaml_source": yaml_parse_stats,
@@ -437,20 +451,6 @@ jobs:
           }
           if not nodes:
               raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
-          parsed_input_total = len(link_nodes) + len(yaml_nodes)
-          total_removed_before_test = (
-              semantic_removed
-              + unexportable_before_test
-              + export_duplicate_links_removed
-              + invalid_count
-              + compatibility_duplicates_removed
-          )
-          if parsed_input_total - total_removed_before_test != len(nodes):
-              raise RuntimeError(
-                  "End-to-end node accounting mismatch: "
-                  f"input={parsed_input_total}, removed={total_removed_before_test}, "
-                  f"retained={len(nodes)}, calculated={parsed_input_total - total_removed_before_test}"
-              )
           print(
               "[全流程数量核算] "
               f"输入 {parsed_input_total}；首轮同源去重 {semantic_removed}；"
