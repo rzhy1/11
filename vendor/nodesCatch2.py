@@ -9607,6 +9607,10 @@ class NodeCatchWindow(QMainWindow):
             protocol = str(p.get('type') or node.get('type') or '').strip().lower()
             if protocol == 'socks':
                 protocol = 'socks5'
+            elif protocol == 'https':
+                # 与 normalize_yaml_proxy 一致：https 统一为 http + TLS。
+                protocol = 'http'
+                p['tls'] = True
             server = normalize_server_addr(p.get('server') or node.get('server') or '')
             port_value = p.get('port', node.get('port'))
             if not protocol or not server or port_value in (None, ''):
@@ -9664,6 +9668,18 @@ class NodeCatchWindow(QMainWindow):
             if protocol == 'ss':
                 cipher = str(p.get('cipher') or '').strip().lower()
                 p['cipher'] = 'chacha20-ietf-poly1305' if cipher == 'chacha20-poly1305' else cipher
+                plugin_name = str(p.get('plugin') or '').strip().lower()
+                if plugin_name in ('obfs', 'obfs-local', 'simple-obfs'):
+                    opts = p.get('plugin-opts') if isinstance(p.get('plugin-opts'), dict) else {}
+                    mode = str(opts.get('mode') or opts.get('obfs') or '').strip()
+                    host = str(opts.get('host') or opts.get('obfs-host') or '').strip()
+                    obfs_opts = {}
+                    if mode:
+                        obfs_opts['mode'] = mode
+                    if host:
+                        obfs_opts['host'] = host
+                    p['plugin'] = 'obfs'
+                    p['plugin-opts'] = obfs_opts
             elif protocol == 'vmess':
                 if p.get('alterId') in (0, '0', None):
                     p.pop('alterId', None)
@@ -9748,6 +9764,17 @@ class NodeCatchWindow(QMainWindow):
                     xh = _to_mihomo_xhttp_opts(p['xhttp-opts'])
                     xh['path'] = xh.get('path') or '/'
                     xh.pop('x-extra-types', None)
+                    # Mihomo 没有对应字段的 Xray extra（如 downloadSettings）也参与
+                    # 去重身份，否则仅该项不同的 XHTTP 节点会被误合并。
+                    unmapped = _unmapped_xhttp_extra(p['xhttp-opts'])
+                    if isinstance(unmapped, dict):
+                        unmapped.pop(_XHTTP_EXTRA_TYPE_METADATA_KEY, None)
+                        unmapped = {
+                            k: v for k, v in unmapped.items()
+                            if v not in (None, '', {}, [])
+                        }
+                        if unmapped:
+                            xh['x-extra-unmapped'] = unmapped
                     p['xhttp-opts'] = xh
                 elif net == 'h2' and isinstance(p.get('h2-opts'), dict):
                     h2 = dict(p['h2-opts'])
