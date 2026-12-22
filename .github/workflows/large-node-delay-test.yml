@@ -246,6 +246,75 @@ jobs:
               flush=True,
           )
 
+          # 发布格式兼容性检查必须发生在测速前：
+          # 1. 使用真正的发布函数把候选节点转换为分享链接；
+          # 2. 按订阅文件的文本格式重新解析；
+          # 3. 再调用桌面版同源去重，消除格式转换后才显现的等价节点；
+          # 4. 后续 Mihomo 测速直接使用重新导入后的节点。
+          initial_dedup_retained = len(nodes)
+          export_links = []
+          export_link_seen = set()
+          unexportable_before_test = 0
+          for node in nodes:
+              share_link = engine.get_node_share_link(node)
+              if not share_link:
+                  unexportable_before_test += 1
+                  continue
+              if share_link not in export_link_seen:
+                  export_link_seen.add(share_link)
+                  export_links.append(share_link)
+
+          if not export_links:
+              raise SystemExit("No nodes can be represented in the final share-link publishing format")
+
+          roundtrip_text = "\\n".join(export_links)
+          roundtrip_nodes = engine.parse_content_to_nodes(
+              roundtrip_text, default_insecure=True
+          )
+          roundtrip_parse_stats = engine.get_parse_stats()
+          if not roundtrip_nodes:
+              raise SystemExit(
+                  "Publish-format compatibility check failed: exported share links parsed to zero nodes"
+              )
+
+          nodes, compatibility_dedup_stats = engine.deduplicate_nodes(roundtrip_nodes)
+          compatibility_duplicates_removed = compatibility_dedup_stats["removed"]
+          if compatibility_dedup_stats["input"] != len(roundtrip_nodes):
+              raise RuntimeError(
+                  f"Publish-format dedup input mismatch: {compatibility_dedup_stats}"
+              )
+          if compatibility_dedup_stats["retained"] != len(nodes):
+              raise RuntimeError(
+                  f"Publish-format dedup retained mismatch: {compatibility_dedup_stats}"
+              )
+          if not nodes:
+              raise SystemExit("No nodes remain after publish-format compatibility deduplication")
+
+          print(
+              "[发布格式兼容性检查] "
+              f"首轮去重后 {initial_dedup_retained}；"
+              f"可导出分享链接 {len(export_links)}；"
+              f"不可导出（含链式代理）{unexportable_before_test}；"
+              f"重新解析 {len(roundtrip_nodes)}；"
+              f"格式转换后再次识别重复 {compatibility_duplicates_removed}；"
+              f"测速前最终保留 {len(nodes)}",
+              flush=True,
+          )
+          if compatibility_duplicates_removed:
+              print(
+                  "[首轮未识别原因] 这些重复是在节点序列化为最终分享链接并重新解析后，"
+                  "才被桌面版同源规范化指纹识别；说明原始 YAML/内部 proxy_dict "
+                  "与发布分享链接表示并非完全等价。"
+                  "以下节点将不再进入测速，避免测速后才去重。",
+                  flush=True,
+              )
+          else:
+              print(
+                  "[首轮未识别原因] 本轮分享链接往返检查未发现新增语义重复；"
+                  "若桌面端仍出现额外删除，需以本次发布文件复现并检查桌面端导入路径。",
+                  flush=True,
+              )
+
           protocol_counts = collections.Counter()
           for source_stats in (link_parse_stats, yaml_parse_stats):
               protocol_counts.update(source_stats.get("protocols", {}) or {})
@@ -257,6 +326,13 @@ jobs:
               "unsupported": int(link_parse_stats.get("unsupported", 0) or 0) + int(yaml_parse_stats.get("unsupported", 0) or 0),
               "raw_records": int(link_parse_stats.get("raw_records", 0) or 0) + int(yaml_parse_stats.get("raw_records", 0) or 0),
               "semantic_duplicates_removed": semantic_removed,
+              "nodes_after_initial_dedup": initial_dedup_retained,
+              "exportable_before_compatibility": len(export_links),
+              "unexportable_before_test": unexportable_before_test,
+              "publish_roundtrip_parsed": len(roundtrip_nodes),
+              "publish_format_duplicates_removed": compatibility_duplicates_removed,
+              "nodes_after_publish_compatibility": len(nodes),
+              "publish_roundtrip_parse_stats": roundtrip_parse_stats,
               "parsed_before_dedup": len(link_nodes) + len(yaml_nodes),
               "parsed": len(nodes),
           }
@@ -318,6 +394,8 @@ jobs:
                   "parsed_yaml_nodes": len(yaml_nodes),
                   "parsed_by_nodesCatch2": len(nodes),
                   "semantic_duplicates_removed": semantic_removed,
+                  "publish_format_duplicates_removed": compatibility_duplicates_removed,
+                  "nodes_after_publish_compatibility": len(nodes),
                   "validation_input": len(indices) if VALIDATION_ONLY else None,
                   "worker_events": event_count,
                   "tested_or_classified": event_count,
