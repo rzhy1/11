@@ -254,6 +254,7 @@ jobs:
           initial_dedup_retained = len(nodes)
           export_links = []
           export_link_seen = set()
+          export_duplicate_links_removed = 0
           unexportable_before_test = 0
           for node in nodes:
               share_link = engine.get_node_share_link(node)
@@ -263,10 +264,13 @@ jobs:
               if share_link not in export_link_seen:
                   export_link_seen.add(share_link)
                   export_links.append(share_link)
+              else:
+                  export_duplicate_links_removed += 1
 
           if not export_links:
               raise SystemExit("No nodes can be represented in the final share-link publishing format")
 
+          unique_export_links_before_invalid_filter = len(export_links)
           roundtrip_text = "\n".join(export_links)
           roundtrip_nodes = engine.parse_content_to_nodes(
               roundtrip_text, default_insecure=True
@@ -381,11 +385,13 @@ jobs:
           print(
               "[发布格式兼容性检查] "
               f"首轮去重后 {initial_dedup_retained}；"
-              f"有效可导出分享链接 {len(export_links)}；"
-              f"不可导出（含链式代理）{unexportable_before_test}；"
-              f"无效分享记录隔离 {invalid_count}；"
+              f"不可导出 {unexportable_before_test}；"
+              f"导出时合并完全相同链接 {export_duplicate_links_removed}；"
+              f"隔离无效链接 {invalid_count}；"
+              f"隔离前唯一分享链接 {unique_export_links_before_invalid_filter}；"
+              f"隔离后有效分享链接 {len(export_links)}；"
               f"重新解析 {len(roundtrip_nodes)}；"
-              f"格式转换后再次识别重复 {compatibility_duplicates_removed}；"
+              f"格式转换后二次去重 {compatibility_duplicates_removed}；"
               f"测速前最终保留 {len(nodes)}",
               flush=True,
           )
@@ -415,8 +421,12 @@ jobs:
               "unsupported": int(link_parse_stats.get("unsupported", 0) or 0) + int(yaml_parse_stats.get("unsupported", 0) or 0),
               "raw_records": int(link_parse_stats.get("raw_records", 0) or 0) + int(yaml_parse_stats.get("raw_records", 0) or 0),
               "semantic_duplicates_removed": semantic_removed,
+              "export_duplicate_links_removed": export_duplicate_links_removed,
+              "invalid_share_links_removed": invalid_count,
+              "total_removed_before_test": total_removed_before_test,
               "nodes_after_initial_dedup": initial_dedup_retained,
               "exportable_before_compatibility": len(export_links),
+              "unique_export_links_before_invalid_filter": unique_export_links_before_invalid_filter,
               "unexportable_before_test": unexportable_before_test,
               "publish_roundtrip_parsed": len(roundtrip_nodes),
               "publish_format_duplicates_removed": compatibility_duplicates_removed,
@@ -427,7 +437,32 @@ jobs:
           }
           if not nodes:
               raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
-          print(f"[保守配置去重] 输入 {len(link_nodes) + len(yaml_nodes)}，移除 {semantic_removed}，保留 {len(nodes)}", flush=True)
+          parsed_input_total = len(link_nodes) + len(yaml_nodes)
+          total_removed_before_test = (
+              semantic_removed
+              + unexportable_before_test
+              + export_duplicate_links_removed
+              + invalid_count
+              + compatibility_duplicates_removed
+          )
+          if parsed_input_total - total_removed_before_test != len(nodes):
+              raise RuntimeError(
+                  "End-to-end node accounting mismatch: "
+                  f"input={parsed_input_total}, removed={total_removed_before_test}, "
+                  f"retained={len(nodes)}, calculated={parsed_input_total - total_removed_before_test}"
+              )
+          print(
+              "[全流程数量核算] "
+              f"输入 {parsed_input_total}；首轮同源去重 {semantic_removed}；"
+              f"不可导出 {unexportable_before_test}；"
+              f"完全相同分享链接合并 {export_duplicate_links_removed}；"
+              f"无效分享链接隔离 {invalid_count}；"
+              f"格式往返后二次去重 {compatibility_duplicates_removed}；"
+              f"累计剔除 {total_removed_before_test}；"
+              f"测速前最终保留 {len(nodes)}；"
+              f"核算：{parsed_input_total} - {total_removed_before_test} = {len(nodes)}",
+              flush=True,
+          )
 
           def node_protocol(node):
               proxy = node.get("proxy_dict") if isinstance(node, dict) else None
@@ -564,12 +599,33 @@ jobs:
           print("[节点解析审计] " + json.dumps(parse_stats, ensure_ascii=False, default=str), flush=True)
           print("[延迟失败分类] " + json.dumps(dict(failures), ensure_ascii=False), flush=True)
           print("[测速统计] " + json.dumps(stats, ensure_ascii=False, default=str), flush=True)
+          passed_count = len(delays)
+          failed_count = max(0, event_count - passed_count)
+          success_rate = passed_count / event_count * 100 if event_count else 0.0
+          print(
+              "[测速完成统计] "
+              f"测速前节点 {len(indices)}；实际完成 {event_count}；"
+              f"测速成功 {passed_count}；测速失败 {failed_count}；"
+              f"成功且可导出 {stats['exportable_positive_delay']}；"
+              f"成功率 {success_rate:.2f}%",
+              flush=True,
+          )
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"validation_only={'true' if VALIDATION_ONLY else 'false'}\n")
               output.write(f"loaded={len(nodes)}\n")
+              output.write(f"input_total={parsed_input_total}\n")
+              output.write(f"initial_dedup_removed={semantic_removed}\n")
+              output.write(f"initial_dedup_retained={initial_dedup_retained}\n")
+              output.write(f"unexportable={unexportable_before_test}\n")
+              output.write(f"export_duplicate_removed={export_duplicate_links_removed}\n")
+              output.write(f"invalid_links_removed={invalid_count}\n")
+              output.write(f"roundtrip_parsed={len(roundtrip_nodes)}\n")
+              output.write(f"compatibility_dedup_removed={compatibility_duplicates_removed}\n")
+              output.write(f"total_removed={total_removed_before_test}\n")
               output.write(f"tested={event_count}\n")
               output.write(f"passed={len(delays)}\n")
+              output.write(f"exportable_passed={stats['exportable_positive_delay']}\n")
               output.write(f"unsupported={parse_stats.get('unsupported', 0)}\n")
               output.write(f"parse_invalid={parse_stats.get('invalid', 0)}\n")
               output.write(f"failed={max(0, event_count - len(delays))}\n")
@@ -654,9 +710,20 @@ jobs:
               echo "- Parser unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
               echo "- Partial validation results are not published."
             else
-              echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
-              echo "- Tested: ${{ steps.mihomo_test.outputs.tested }}"
+              echo "- Parsed input total: ${{ steps.mihomo_test.outputs.input_total }}"
+              echo "- First desktop-equivalent dedup removed: ${{ steps.mihomo_test.outputs.initial_dedup_removed }}"
+              echo "- First dedup retained: ${{ steps.mihomo_test.outputs.initial_dedup_retained }}"
+              echo "- Unexportable: ${{ steps.mihomo_test.outputs.unexportable }}"
+              echo "- Identical share links merged: ${{ steps.mihomo_test.outputs.export_duplicate_removed }}"
+              echo "- Invalid share links isolated: ${{ steps.mihomo_test.outputs.invalid_links_removed }}"
+              echo "- Successfully reparsed: ${{ steps.mihomo_test.outputs.roundtrip_parsed }}"
+              echo "- Second compatibility dedup removed: ${{ steps.mihomo_test.outputs.compatibility_dedup_removed }}"
+              echo "- Total removed before testing: ${{ steps.mihomo_test.outputs.total_removed }}"
+              echo "- Final nodes before delay test: ${{ steps.mihomo_test.outputs.loaded }}"
+              echo "- Actually tested: ${{ steps.mihomo_test.outputs.tested }}"
               echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
+              echo "- Passed and exportable: ${{ steps.mihomo_test.outputs.exportable_passed }}"
+              echo "- Failed: ${{ steps.mihomo_test.outputs.failed }}"
               echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
               echo "- Output: sub/large_nodes_available_base64.txt"
             fi
