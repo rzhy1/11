@@ -8,7 +8,7 @@ on:
       - '.github/workflows/large-node-delay-test.yml'
   workflow_dispatch:
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "30 3,15 * * *"
 
 permissions:
   contents: write
@@ -46,6 +46,9 @@ jobs:
           SOURCES = {
               "morpheusadam": "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/all.txt",
               "leidahub": "https://leidahub.top/all_base64.txt",
+          }
+          YAML_SOURCE = {
+              "leilaom_all_yaml": "https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/output/all.yaml",
           }
           ALLOWED_SCHEMES = (
               "vmess://", "vless://", "ss://", "ssr://", "trojan://",
@@ -160,6 +163,7 @@ jobs:
           import json
           import os
           import subprocess
+          import hashlib
           import sys
           import time
           from pathlib import Path
@@ -171,6 +175,7 @@ jobs:
           from PySide6.QtWidgets import QApplication
 
           INPUT = Path("work/large-node-test/merged_nodes.txt")
+          YAML_INPUT = Path("work/large-node-test/leilaom_all_yaml.yaml")
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
           TEST_URL = "http://connect.rom.miui.com/generate_204"
@@ -239,7 +244,10 @@ jobs:
               stats = {
                   "validation_only": VALIDATION_ONLY,
                   "input_total": len(links),
+                  "parsed_link_nodes": len(link_nodes),
+                  "parsed_yaml_nodes": len(yaml_nodes),
                   "parsed_by_nodesCatch2": len(nodes),
+                  "semantic_duplicates_removed": semantic_removed,
                   "validation_input": len(indices) if VALIDATION_ONLY else None,
                   "worker_events": event_count,
                   "tested_or_classified": event_count,
@@ -399,6 +407,7 @@ jobs:
             echo "## Large node merge and Mihomo delay test"
             echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
             echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
+            echo "- Source C (LeilaoMi all.yaml) bytes: ${{ steps.prepare.outputs.source_c_bytes }}"
             echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
             if [ "${{ steps.mihomo_test.outputs.validation_only }}" = "true" ]; then
               echo "- Real Mihomo validation input: 1000 (or all available if fewer)"
