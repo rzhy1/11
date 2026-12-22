@@ -248,9 +248,16 @@ jobs:
                       seen_raw_links.add(raw_link)
               nodes.append(node)
 
+          protocol_counts = collections.Counter()
+          for source_stats in (link_parse_stats, yaml_parse_stats):
+              protocol_counts.update(source_stats.get("protocols", {}) or {})
           parse_stats = {
               "link_source": link_parse_stats,
               "yaml_source": yaml_parse_stats,
+              "protocols": dict(protocol_counts),
+              "invalid": int(link_parse_stats.get("invalid", 0) or 0) + int(yaml_parse_stats.get("invalid", 0) or 0),
+              "unsupported": int(link_parse_stats.get("unsupported", 0) or 0) + int(yaml_parse_stats.get("unsupported", 0) or 0),
+              "raw_records": int(link_parse_stats.get("raw_records", 0) or 0) + int(yaml_parse_stats.get("raw_records", 0) or 0),
               "semantic_duplicates_removed": semantic_removed,
               "parsed_before_dedup": len(link_nodes) + len(yaml_nodes),
               "parsed": len(nodes),
@@ -308,7 +315,7 @@ jobs:
               (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
               stats = {
                   "validation_only": VALIDATION_ONLY,
-                  "input_total": len(links),
+                  "input_total": len(links) + int(yaml_parse_stats.get("raw_records", 0) or 0),
                   "parsed_link_nodes": len(link_nodes),
                   "parsed_yaml_nodes": len(yaml_nodes),
                   "parsed_by_nodesCatch2": len(nodes),
