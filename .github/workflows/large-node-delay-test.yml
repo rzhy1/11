@@ -208,7 +208,7 @@ jobs:
           YAML_INPUT = Path("work/large-node-test/leilaom_all_yaml.yaml")
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
-          TEST_URL = "http://connect.rom.miui.com/generate_204"
+          TEST_URL = "http://connectivitycheck.platform.hihonorcloud.com/generate_204"
           TIMEOUT_MS = 3000
           CONCURRENCY = 500
           VALIDATION_ONLY = False
