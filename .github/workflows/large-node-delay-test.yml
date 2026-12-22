@@ -267,7 +267,7 @@ jobs:
           if not export_links:
               raise SystemExit("No nodes can be represented in the final share-link publishing format")
 
-          roundtrip_text = "\\n".join(export_links)
+          roundtrip_text = "\n".join(export_links)
           roundtrip_nodes = engine.parse_content_to_nodes(
               roundtrip_text, default_insecure=True
           )
