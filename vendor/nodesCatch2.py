@@ -20,6 +20,7 @@ import select
 import errno
 import urllib.parse
 import ipaddress
+import datetime
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED, as_completed
 
 import requests
@@ -56,6 +57,14 @@ def _json_loads(s):
     return json.loads(s)
 
 
+
+
+def _json_default(obj):
+    if isinstance(obj, (datetime.datetime, datetime.date, datetime.time)):
+        return obj.isoformat()
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
 def _json_dumps_str(obj, *, sort_keys: bool = False) -> str:
     """优先使用 orjson 序列化为紧凑字符串；失败或未安装时回退标准库。"""
     if _orjson is not None:
@@ -64,10 +73,16 @@ def _json_dumps_str(obj, *, sort_keys: bool = False) -> str:
             return _orjson.dumps(obj, option=opt).decode('utf-8')
         except Exception:
             pass
-    return json.dumps(
-        obj, ensure_ascii=False, sort_keys=sort_keys,
-        separators=(',', ':'), allow_nan=False,
-    )
+    try:
+        return json.dumps(
+            obj, ensure_ascii=False, sort_keys=sort_keys,
+            separators=(',', ':'), allow_nan=False, default=_json_default,
+        )
+    except ValueError:
+        return json.dumps(
+            _to_json_compatible(obj), ensure_ascii=False, sort_keys=sort_keys,
+            separators=(',', ':'), allow_nan=False, default=_json_default,
+        )
 
 
 def _json_dumps_bytes(obj) -> bytes:
@@ -77,7 +92,16 @@ def _json_dumps_bytes(obj) -> bytes:
             return _orjson.dumps(obj)
         except Exception:
             pass
-    return json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    try:
+        return json.dumps(
+            obj, ensure_ascii=False, separators=(',', ':'),
+            allow_nan=False, default=_json_default,
+        ).encode('utf-8')
+    except ValueError:
+        return json.dumps(
+            _to_json_compatible(obj), ensure_ascii=False, separators=(',', ':'),
+            allow_nan=False, default=_json_default,
+        ).encode('utf-8')
 
 
 # ==================== 常量定义 ====================
@@ -2408,12 +2432,45 @@ def parse_share_link_to_mihomo(link: str, default_insecure: bool = True):
         return None, f"解析异常: {exc}"
 
 
+def _to_json_compatible(v, _seen=None):
+    """把 YAML 解析出的 date/datetime 与非有限浮点转为 JSON 兼容值，并防御循环引用。"""
+    if isinstance(v, (datetime.datetime, datetime.date, datetime.time)):
+        return v.isoformat()
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        if _seen is None:
+            _seen = set()
+        vid = id(v)
+        if vid in _seen:
+            return None
+        _seen.add(vid)
+        try:
+            return {(str(k) if not isinstance(k, str) else k): _to_json_compatible(x, _seen) for k, x in v.items()}
+        finally:
+            _seen.discard(vid)
+    if isinstance(v, (list, tuple)):
+        if _seen is None:
+            _seen = set()
+        vid = id(v)
+        if vid in _seen:
+            return None
+        _seen.add(vid)
+        try:
+            return [_to_json_compatible(x, _seen) for x in v]
+        finally:
+            _seen.discard(vid)
+    return v
+
+
+
+
 def normalize_yaml_proxy(p: dict) -> dict:
     clean = {}
     for k, v in p.items():
         if v is None:
             continue
-        clean[k] = v
+        clean[k] = _to_json_compatible(v)
     t = str(clean.get('type', '')).lower()
     if t == 'https':
         # Mihomo/Clash 没有独立的 https 类型，统一为 http + TLS。
