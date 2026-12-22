@@ -309,7 +309,7 @@ jobs:
               )
               if not export_links:
                   raise SystemExit("No valid share links remain after invalid-record isolation")
-          roundtrip_text = "\n".join(export_links)
+              roundtrip_text = "\n".join(export_links)
               roundtrip_nodes = engine.parse_content_to_nodes(
                   roundtrip_text, default_insecure=True
               )
