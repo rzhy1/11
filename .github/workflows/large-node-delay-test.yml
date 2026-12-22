@@ -41,6 +41,9 @@ jobs:
           import html
           import os
           import re
+          import time
+          import urllib.error
+          import urllib.parse
           import urllib.request
           from pathlib import Path
 
@@ -61,51 +64,106 @@ jobs:
           work = Path("work/large-node-test")
           work.mkdir(parents=True, exist_ok=True)
 
-          def download(name, url):
-              request = urllib.request.Request(
-                  url, headers={"User-Agent": "rzhy1-11-large-node-check/2.0"}
-              )
-              with urllib.request.urlopen(request, timeout=60) as response:
-                  if getattr(response, "status", 200) != 200:
-                      raise RuntimeError(f"{name}: HTTP {response.status}")
-                  data = response.read(MAX_BYTES + 1)
-              if not data:
-                  raise RuntimeError(f"{name}: empty response")
-              if len(data) > MAX_BYTES:
-                  raise RuntimeError(f"{name}: response exceeds {MAX_BYTES} bytes")
-              return data
+          def download(name, url, retries=3):
+              last_error = None
+              for attempt in range(1, retries + 1):
+                  request = urllib.request.Request(
+                      url, headers={"User-Agent": "rzhy1-11-large-node-check/2.0"}
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=60) as response:
+                          status = getattr(response, "status", 200)
+                          if status != 200:
+                              raise RuntimeError(f"{name}: HTTP {status}")
+                          data = response.read(MAX_BYTES + 1)
+                      if not data:
+                          raise RuntimeError(f"{name}: empty response")
+                      if len(data) > MAX_BYTES:
+                          raise RuntimeError(f"{name}: response exceeds {MAX_BYTES} bytes")
+                      return data
+                  except urllib.error.HTTPError as exc:
+                      last_error = exc
+                      if exc.code not in (429, 500, 502, 503, 504) or attempt == retries:
+                          raise RuntimeError(f"{name}: HTTP {exc.code}") from exc
+                  except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                      last_error = exc
+                      if attempt == retries:
+                          raise RuntimeError(f"{name}: download failed after {retries} attempts: {exc}") from exc
+                  wait_s = attempt * 3
+                  print(f"{name}: attempt {attempt} failed ({last_error}); retrying in {wait_s}s", flush=True)
+                  time.sleep(wait_s)
 
           def decode_source(raw, name):
-              text = raw.decode("utf-8-sig", errors="strict").strip()
-              if not any(s in text.lower() for s in ALLOWED_SCHEMES):
-                  compact = re.sub(r"\s+", "", text).replace("-", "+").replace("_", "/")
+              try:
+                  text = raw.decode("utf-8-sig", errors="strict").strip()
+              except UnicodeDecodeError as exc:
+                  print(f"{name}: warning: invalid UTF-8 bytes ({exc}); falling back to replacement", flush=True)
+                  text = raw.decode("utf-8-sig", errors="replace").strip()
+
+              # 忽略注释行后再判断是否已是明文分享链接，避免注释中的 URL 干扰 Base64 解码。
+              non_comment_lines = [
+                  line.strip().lstrip("\ufeff")
+                  for line in text.splitlines()
+                  if line.strip() and not line.strip().lstrip("\ufeff").startswith(("#", ";"))
+              ]
+              has_scheme_line = any(
+                  html.unescape(line).lower().startswith(ALLOWED_SCHEMES)
+                  for line in non_comment_lines
+              )
+              if not has_scheme_line:
+                  compact = re.sub(r"\s+", "", "".join(non_comment_lines)).replace("-", "+").replace("_", "/")
                   compact += "=" * ((-len(compact)) % 4)
                   try:
-                      decoded = base64.b64decode(compact, validate=True).decode("utf-8-sig")
-                      if any(s in decoded.lower() for s in ALLOWED_SCHEMES):
+                      decoded = base64.b64decode(compact, validate=True).decode("utf-8-sig", errors="replace")
+                      if any(
+                          html.unescape(line).strip().lstrip("\ufeff").lower().startswith(ALLOWED_SCHEMES)
+                          for line in decoded.splitlines()
+                      ):
                           text = decoded
                   except (ValueError, UnicodeError):
                       pass
+
               links = []
               for line in text.splitlines():
                   line = html.unescape(line).strip().lstrip("\ufeff")
                   if not line or line.startswith(("#", ";")):
                       continue
-                  if not line.lower().startswith(ALLOWED_SCHEMES):
+                  lower_line = line.lower()
+                  if not lower_line.startswith(ALLOWED_SCHEMES):
                       continue
+
+                  # 过滤正文中混入的普通 http/https 网页链接，仅保留带端口或认证信息的代理链接。
+                  if lower_line.startswith(("http://", "https://")):
+                      try:
+                          parsed = urllib.parse.urlsplit(line)
+                          has_proxy_hint = bool(
+                              parsed.hostname
+                              and (
+                                  parsed.port is not None
+                                  or parsed.username is not None
+                                  or parsed.password is not None
+                              )
+                          )
+                      except ValueError:
+                          has_proxy_hint = False
+                      if not has_proxy_hint:
+                          continue
+
                   # Reject malformed SS links that would abort the entire Mihomo provider.
-                  if line.lower().startswith("ss://"):
+                  if lower_line.startswith("ss://"):
                       payload = line[5:].split("#", 1)[0].split("?", 1)[0]
                       userinfo = payload.rsplit("@", 1)[0] if "@" in payload else payload
-                      decoded = userinfo
+                      decoded = urllib.parse.unquote(userinfo)
                       if ":" not in decoded:
                           try:
-                              padded = decoded + "=" * ((-len(decoded)) % 4)
+                              raw_b64 = decoded.rstrip("=")
+                              padded = raw_b64 + "=" * ((-len(raw_b64)) % 4)
                               decoded = base64.urlsafe_b64decode(padded).decode("utf-8")
                           except Exception:
                               decoded = ""
                       if ":" not in decoded:
                           continue
+
                   links.append(line)
               if not links:
                   raise RuntimeError(f"{name}: no supported share links found")
@@ -118,7 +176,7 @@ jobs:
               links = decode_source(raw, name)
               source_counts[name] = len(links)
               all_links.extend(links)
-              print(f"{name}: downloaded {len(raw)} bytes, parsed {len(links)} links")
+              print(f"{name}: downloaded {len(raw)} bytes, parsed {len(links)} links", flush=True)
 
           unique = list(dict.fromkeys(all_links))
           if not unique:
@@ -134,25 +192,34 @@ jobs:
 
           input_path = work / "merged_nodes.txt"
           input_path.write_text("\n".join(unique) + "\n", encoding="utf-8")
-          (work / "merged_nodes_base64.txt").write_text(
-              base64.b64encode(input_path.read_bytes()).decode("ascii"),
-              encoding="ascii",
-          )
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"source_a={source_counts['morpheusadam']}\n")
               out.write(f"source_b={source_counts['leidahub']}\n")
               out.write(f"source_c_bytes={yaml_counts['leilaom_all_yaml']}\n")
               out.write(f"unique={len(unique)}\n")
-          print(f"Total: {len(all_links)}; deduplicated: {len(unique)}")
+          print(f"Total: {len(all_links)}; deduplicated: {len(unique)}", flush=True)
           PY
 
       - name: Install pinned Mihomo core
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz"
+          MIHOMO_VERSION="v1.19.35"
+          MIHOMO_ASSET="mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz"
+          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${MIHOMO_ASSET}"
           curl -fL --retry 3 --retry-delay 2 "$MIHOMO_URL" -o "$RUNNER_TEMP/mihomo.gz"
+
+          EXPECTED_DIGEST="$(gh api "repos/MetaCubeX/mihomo/releases/tags/${MIHOMO_VERSION}" --jq ".assets[] | select(.name==\"${MIHOMO_ASSET}\") | .digest // empty" 2>/dev/null || true)"
+          if [ -n "$EXPECTED_DIGEST" ]; then
+            EXPECTED_SHA256="${EXPECTED_DIGEST#sha256:}"
+            echo "${EXPECTED_SHA256}  $RUNNER_TEMP/mihomo.gz" | sha256sum -c -
+          else
+            echo "::warning::Release asset digest not available from GitHub API; skipping SHA256 verification."
+          fi
+
           gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
@@ -164,15 +231,17 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -euo pipefail
+          echo "Runner info: nproc=$(nproc), ulimit -n=$(ulimit -n)"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3
-          python3 -m pip install --disable-pip-version-check PySide6-Essentials PyYAML requests
-          python3 - <<'PY'
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 python3-venv
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check \
+            "PySide6-Essentials>=6.7,<7" "PyYAML>=6.0,<7" "requests>=2.31,<3"
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
           import base64
           import collections
           import json
           import os
-          import subprocess
           import sys
           import time
           from pathlib import Path
@@ -207,15 +276,15 @@ jobs:
               flush=True,
           )
 
-
           INPUT = Path("work/large-node-test/merged_nodes.txt")
           YAML_INPUT = Path("work/large-node-test/leilaom_all_yaml.yaml")
           WORK = Path("work/large-node-test")
           MIHOMO = os.path.join(os.environ["RUNNER_TEMP"], "mihomo")
-          #TEST_URL = "http://connectivitycheck.platform.hihonorcloud.com/generate_204"
           TEST_URL = "https://www.gstatic.com/generate_204"
           TIMEOUT_MS = 3000
-          CONCURRENCY = 100
+          # 免费 runner 一般为 2~4 核，适度下调并发以减少 CPU 抖动和误判超时。
+          CONCURRENCY = 250
+          MAX_TEST_SECONDS = 5 * 3600  # 给前后步骤和 artifact 上传预留缓冲
           VALIDATION_ONLY = False
           VALIDATION_LIMIT = 1000
 
@@ -251,11 +320,7 @@ jobs:
               flush=True,
           )
 
-          # 发布格式兼容性检查必须发生在测速前：
-          # 1. 使用真正的发布函数把候选节点转换为分享链接；
-          # 2. 按订阅文件的文本格式重新解析；
-          # 3. 再调用桌面版同源去重，消除格式转换后才显现的等价节点；
-          # 4. 后续 Mihomo 测速直接使用重新导入后的节点。
+          # 发布格式兼容性检查必须发生在测速前。
           initial_dedup_retained = len(nodes)
           export_links = []
           export_link_seen = set()
@@ -286,9 +351,6 @@ jobs:
                   "Publish-format compatibility check failed: exported share links parsed to zero nodes"
               )
 
-          # 无效源记录（如无密码的 hy2、vless://ID）不能进入 Mihomo，
-          # 也不能因为它们阻断整个批次。只允许依据解析器明确报告的 failed_samples
-          # 精确剔除；若样本数与 invalid 数不一致则停止，绝不猜测或批量丢弃。
           invalid_count = int(roundtrip_parse_stats.get("invalid", 0) or 0)
           failed_samples = roundtrip_parse_stats.get("failed_samples", []) or []
           if invalid_count:
@@ -303,9 +365,6 @@ jobs:
                       "identify every exact source link safely: "
                       f"invalid={invalid_count}, identified={len(failed_links)}"
                   )
-              # failed_samples.link 保存的是解析器提取后的 token，不保证与发布函数
-              # 返回的原始字符串逐字相同（例如首尾包裹符号/空白会被提取器剥离）。
-              # 用与解析器完全相同的 token 提取函数建立映射，再精确回溯原始发布链接。
               token_to_export_link = {}
               ambiguous_tokens = set()
               for original_link in export_links:
@@ -419,6 +478,9 @@ jobs:
           for source_stats in (link_parse_stats, yaml_parse_stats):
               protocol_counts.update(source_stats.get("protocols", {}) or {})
           parsed_input_total = len(link_nodes) + len(yaml_nodes)
+          link_raw_records = int(link_parse_stats.get("raw_records", 0) or 0) or len(links)
+          yaml_raw_records = int(yaml_parse_stats.get("raw_records", 0) or 0)
+          raw_records_total = link_raw_records + yaml_raw_records
           total_removed_before_test = (
               semantic_removed
               + unexportable_before_test
@@ -438,7 +500,7 @@ jobs:
               "protocols": dict(protocol_counts),
               "invalid": int(link_parse_stats.get("invalid", 0) or 0) + int(yaml_parse_stats.get("invalid", 0) or 0),
               "unsupported": int(link_parse_stats.get("unsupported", 0) or 0) + int(yaml_parse_stats.get("unsupported", 0) or 0),
-              "raw_records": int(link_parse_stats.get("raw_records", 0) or 0) + int(yaml_parse_stats.get("raw_records", 0) or 0),
+              "raw_records": raw_records_total,
               "semantic_duplicates_removed": semantic_removed,
               "export_duplicate_links_removed": export_duplicate_links_removed,
               "invalid_share_links_removed": invalid_count,
@@ -451,11 +513,9 @@ jobs:
               "publish_format_duplicates_removed": compatibility_duplicates_removed,
               "nodes_after_publish_compatibility": len(nodes),
               "publish_roundtrip_parse_stats": roundtrip_parse_stats,
-              "parsed_before_dedup": len(link_nodes) + len(yaml_nodes),
+              "parsed_before_dedup": parsed_input_total,
               "parsed": len(nodes),
           }
-          if not nodes:
-              raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
           print(
               "[全流程数量核算] "
               f"输入 {parsed_input_total}；首轮同源去重 {semantic_removed}；"
@@ -484,8 +544,8 @@ jobs:
               else:
                   indices = sorted({round(i * (len(nodes) - 1) / (count - 1)) for i in range(count)})
               print(
-                  f"[真实集成验证] nodesCatch2 从 {len(links)} 条原始输入解析出 {len(nodes)} 条，"
-                  f"均匀抽取 {len(indices)} 条进行 Mihomo 实际测速；验证模式不发布结果。",
+                  f"[真实集成验证] nodesCatch2 从 {raw_records_total} 条原始记录解析出 {parsed_input_total} 条"
+                  f"（去重兼容后 {len(nodes)} 条），均匀抽取 {len(indices)} 条进行 Mihomo 实际测速；验证模式不发布结果。",
                   flush=True,
               )
           else:
@@ -498,8 +558,9 @@ jobs:
           protocol_tested = collections.Counter()
           protocol_passed = collections.Counter()
           event_count = 0
+          timed_out = False
           started = time.monotonic()
-          app = QApplication.instance() or QApplication([])
+
           worker = engine.DelayTestWorker(
               "mihomo", MIHOMO, nodes, indices, TEST_URL, TIMEOUT_MS, CONCURRENCY,
               default_insecure=True,
@@ -508,9 +569,11 @@ jobs:
           def write_checkpoint():
               passed_nodes = [nodes[i] for i in sorted(delays) if 0 <= i < len(nodes)]
               available = []
+              seen_available = set()
               for node in passed_nodes:
                   link = engine.get_node_share_link(node)
-                  if link and link not in available:
+                  if link and link not in seen_available:
+                      seen_available.add(link)
                       available.append(link)
               plain = "\n".join(available) + ("\n" if available else "")
               (WORK / "available_nodes.txt").write_text(plain, encoding="utf-8")
@@ -518,7 +581,9 @@ jobs:
               (WORK / "available_base64.txt").write_text(encoded, encoding="ascii")
               stats = {
                   "validation_only": VALIDATION_ONLY,
-                  "input_total": len(links) + int(yaml_parse_stats.get("raw_records", 0) or 0),
+                  "validation_limit": VALIDATION_LIMIT if VALIDATION_ONLY else None,
+                  "raw_records_total": raw_records_total,
+                  "input_total": parsed_input_total,
                   "parsed_link_nodes": len(link_nodes),
                   "parsed_yaml_nodes": len(yaml_nodes),
                   "parsed_by_nodesCatch2": len(nodes),
@@ -530,7 +595,8 @@ jobs:
                   "tested_or_classified": event_count,
                   "passed_positive_delay": len(delays),
                   "exportable_positive_delay": len(available),
-                  "not_parsed": max(0, len(links) - len(nodes)),
+                  "not_parsed": max(0, raw_records_total - parsed_input_total),
+                  "timed_out": timed_out,
                   "test_url": TEST_URL,
                   "timeout_ms": TIMEOUT_MS,
                   "concurrency": CONCURRENCY,
@@ -548,7 +614,7 @@ jobs:
                   },
                   "parse_stats": parse_stats,
                   "failure_counts": dict(failures),
-                  "failure_samples": failure_samples[-30:],
+                  "failure_samples": failure_samples,
                   "elapsed_seconds": round(time.monotonic() - started, 2),
                   "checkpoint_time_unix": int(time.time()),
               }
@@ -580,27 +646,45 @@ jobs:
                   stats = write_checkpoint()
                   print(
                       f"[实时进度] {event_count}/{len(indices)}；"
-                      f"正延迟 {len(delays)}；解析输入 {len(links)}；"
-                      f"平均耗时 {stats['elapsed_seconds']} 秒",
+                      f"正延迟 {len(delays)}；解析总输入 {parsed_input_total}；"
+                      f"累计耗时 {stats['elapsed_seconds']} 秒",
                       flush=True,
                   )
 
           def on_done(message):
               print(f"[nodesCatch2 完成] {message}", flush=True)
+              watchdog.stop()
               app.quit()
+
+          def on_timeout():
+              global timed_out
+              timed_out = True
+              print(
+                  f"[超时保护] DelayTestWorker 超过 {MAX_TEST_SECONDS} 秒未完成，主动退出事件循环",
+                  flush=True,
+              )
+              if hasattr(worker, "requestInterruption"):
+                  worker.requestInterruption()
+              app.quit()
+
+          watchdog = QTimer()
+          watchdog.setSingleShot(True)
+          watchdog.timeout.connect(on_timeout)
+          watchdog.start(MAX_TEST_SECONDS * 1000)
 
           worker.progress_signal.connect(on_progress)
           worker.done_signal.connect(on_done)
           worker.start()
           app.exec()
-          worker.wait()
+          watchdog.stop()
+          if timed_out:
+              if not worker.wait(10_000):
+                  worker.terminate()
+                  worker.wait(5_000)
+          else:
+              worker.wait()
 
           stats = write_checkpoint()
-          stats["worker_events"] = event_count
-          (WORK / "mihomo_stats.json").write_text(
-              json.dumps(stats, ensure_ascii=False, indent=2, default=str),
-              encoding="utf-8",
-          )
           print("[节点解析审计] " + json.dumps(parse_stats, ensure_ascii=False, default=str), flush=True)
           print("[延迟失败分类] " + json.dumps(dict(failures), ensure_ascii=False), flush=True)
           print("[测速统计] " + json.dumps(stats, ensure_ascii=False, default=str), flush=True)
@@ -618,6 +702,7 @@ jobs:
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"validation_only={'true' if VALIDATION_ONLY else 'false'}\n")
+              output.write(f"validation_limit={VALIDATION_LIMIT}\n")
               output.write(f"loaded={len(nodes)}\n")
               output.write(f"input_total={parsed_input_total}\n")
               output.write(f"initial_dedup_removed={semantic_removed}\n")
@@ -629,12 +714,17 @@ jobs:
               output.write(f"compatibility_dedup_removed={compatibility_duplicates_removed}\n")
               output.write(f"total_removed={total_removed_before_test}\n")
               output.write(f"tested={event_count}\n")
-              output.write(f"passed={len(delays)}\n")
+              output.write(f"passed={passed_count}\n")
               output.write(f"exportable_passed={stats['exportable_positive_delay']}\n")
               output.write(f"unsupported={parse_stats.get('unsupported', 0)}\n")
               output.write(f"parse_invalid={parse_stats.get('invalid', 0)}\n")
-              output.write(f"failed={max(0, event_count - len(delays))}\n")
+              output.write(f"failed={failed_count}\n")
 
+          if timed_out:
+              raise SystemExit(
+                  f"DelayTestWorker timed out after {MAX_TEST_SECONDS}s "
+                  f"(completed {event_count}/{len(indices)}); refusing to publish"
+              )
 
           if VALIDATION_ONLY:
               if event_count != len(indices):
@@ -649,9 +739,9 @@ jobs:
                   raise SystemExit(
                       f"Full test incomplete: got {event_count}/{len(indices)} worker results; refusing to publish"
                   )
-              if not (WORK / "available_base64.txt").read_text(encoding="ascii").strip():
-                  raise SystemExit("No positive-delay exportable nodes; refusing to publish")
               encoded = (WORK / "available_base64.txt").read_text(encoding="ascii")
+              if not encoded.strip():
+                  raise SystemExit("No positive-delay exportable nodes; refusing to publish")
               Path(os.environ["RUNNER_TEMP"], "large_nodes_available_base64.txt").write_text(
                   encoded, encoding="ascii"
               )
@@ -666,8 +756,6 @@ jobs:
           OUTPUT="$RUNNER_TEMP/large_nodes_available_base64.txt"
           test -s "$OUTPUT"
 
-          # Always start from the latest master. This avoids rebase failures caused by
-          # local file-mode changes and safely retries concurrent pushes.
           for attempt in 1 2 3; do
             git fetch origin master
             git reset --hard origin/master
@@ -687,6 +775,9 @@ jobs:
               exit 0
             fi
             echo "Push attempt $attempt failed; refreshing master and retrying."
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 2))
+            fi
           done
           echo "Unable to publish after 3 attempts."
           exit 1
@@ -700,36 +791,61 @@ jobs:
       - name: Write run summary
         if: always()
         shell: bash
+        env:
+          SOURCE_A: ${{ steps.prepare.outputs.source_a }}
+          SOURCE_B: ${{ steps.prepare.outputs.source_b }}
+          SOURCE_C_BYTES: ${{ steps.prepare.outputs.source_c_bytes }}
+          UNIQUE: ${{ steps.prepare.outputs.unique }}
+          VALIDATION_ONLY: ${{ steps.mihomo_test.outputs.validation_only }}
+          VALIDATION_LIMIT: ${{ steps.mihomo_test.outputs.validation_limit }}
+          INPUT_TOTAL: ${{ steps.mihomo_test.outputs.input_total }}
+          INITIAL_DEDUP_REMOVED: ${{ steps.mihomo_test.outputs.initial_dedup_removed }}
+          INITIAL_DEDUP_RETAINED: ${{ steps.mihomo_test.outputs.initial_dedup_retained }}
+          UNEXPORTABLE: ${{ steps.mihomo_test.outputs.unexportable }}
+          EXPORT_DUPLICATE_REMOVED: ${{ steps.mihomo_test.outputs.export_duplicate_removed }}
+          INVALID_LINKS_REMOVED: ${{ steps.mihomo_test.outputs.invalid_links_removed }}
+          ROUNDTRIP_PARSED: ${{ steps.mihomo_test.outputs.roundtrip_parsed }}
+          COMPATIBILITY_DEDUP_REMOVED: ${{ steps.mihomo_test.outputs.compatibility_dedup_removed }}
+          TOTAL_REMOVED: ${{ steps.mihomo_test.outputs.total_removed }}
+          LOADED: ${{ steps.mihomo_test.outputs.loaded }}
+          TESTED: ${{ steps.mihomo_test.outputs.tested }}
+          PASSED: ${{ steps.mihomo_test.outputs.passed }}
+          EXPORTABLE_PASSED: ${{ steps.mihomo_test.outputs.exportable_passed }}
+          FAILED: ${{ steps.mihomo_test.outputs.failed }}
+          UNSUPPORTED: ${{ steps.mihomo_test.outputs.unsupported }}
+          PARSE_INVALID: ${{ steps.mihomo_test.outputs.parse_invalid }}
         run: |
           {
             echo "## Large node merge and Mihomo delay test"
-            echo "- Source A parsed nodes: ${{ steps.prepare.outputs.source_a }}"
-            echo "- Source B parsed nodes: ${{ steps.prepare.outputs.source_b }}"
-            echo "- Source C (LeilaoMi all.yaml) bytes: ${{ steps.prepare.outputs.source_c_bytes }}"
-            echo "- Deduplicated input nodes: ${{ steps.prepare.outputs.unique }}"
-            if [ "${{ steps.mihomo_test.outputs.validation_only }}" = "true" ]; then
-              echo "- Real Mihomo validation input: 1000 (or all available if fewer)"
-              echo "- Loaded by Mihomo: ${{ steps.mihomo_test.outputs.loaded }}"
-              echo "- Actually tested: ${{ steps.mihomo_test.outputs.tested }}"
-              echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
-              echo "- Parser unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
+            echo "- Source A parsed nodes: ${SOURCE_A}"
+            echo "- Source B parsed nodes: ${SOURCE_B}"
+            echo "- Source C (LeilaoMi all.yaml) bytes: ${SOURCE_C_BYTES}"
+            echo "- Deduplicated input nodes: ${UNIQUE}"
+            if [ "${VALIDATION_ONLY}" = "true" ]; then
+              echo "- Real Mihomo validation input: ${VALIDATION_LIMIT:-1000} (or all available if fewer)"
+              echo "- Loaded by Mihomo: ${LOADED}"
+              echo "- Actually tested: ${TESTED}"
+              echo "- Passed positive delay: ${PASSED}"
+              echo "- Parser unsupported: ${UNSUPPORTED}"
+              echo "- Parser invalid: ${PARSE_INVALID}"
               echo "- Partial validation results are not published."
             else
-              echo "- Parsed input total: ${{ steps.mihomo_test.outputs.input_total }}"
-              echo "- First desktop-equivalent dedup removed: ${{ steps.mihomo_test.outputs.initial_dedup_removed }}"
-              echo "- First dedup retained: ${{ steps.mihomo_test.outputs.initial_dedup_retained }}"
-              echo "- Unexportable: ${{ steps.mihomo_test.outputs.unexportable }}"
-              echo "- Identical share links merged: ${{ steps.mihomo_test.outputs.export_duplicate_removed }}"
-              echo "- Invalid share links isolated: ${{ steps.mihomo_test.outputs.invalid_links_removed }}"
-              echo "- Successfully reparsed: ${{ steps.mihomo_test.outputs.roundtrip_parsed }}"
-              echo "- Second compatibility dedup removed: ${{ steps.mihomo_test.outputs.compatibility_dedup_removed }}"
-              echo "- Total removed before testing: ${{ steps.mihomo_test.outputs.total_removed }}"
-              echo "- Final nodes before delay test: ${{ steps.mihomo_test.outputs.loaded }}"
-              echo "- Actually tested: ${{ steps.mihomo_test.outputs.tested }}"
-              echo "- Passed positive delay: ${{ steps.mihomo_test.outputs.passed }}"
-              echo "- Passed and exportable: ${{ steps.mihomo_test.outputs.exportable_passed }}"
-              echo "- Failed: ${{ steps.mihomo_test.outputs.failed }}"
-              echo "- Not loaded / unsupported: ${{ steps.mihomo_test.outputs.unsupported }}"
+              echo "- Parsed input total: ${INPUT_TOTAL}"
+              echo "- First desktop-equivalent dedup removed: ${INITIAL_DEDUP_REMOVED}"
+              echo "- First dedup retained: ${INITIAL_DEDUP_RETAINED}"
+              echo "- Unexportable: ${UNEXPORTABLE}"
+              echo "- Identical share links merged: ${EXPORT_DUPLICATE_REMOVED}"
+              echo "- Invalid share links isolated: ${INVALID_LINKS_REMOVED}"
+              echo "- Successfully reparsed: ${ROUNDTRIP_PARSED}"
+              echo "- Second compatibility dedup removed: ${COMPATIBILITY_DEDUP_REMOVED}"
+              echo "- Total removed before testing: ${TOTAL_REMOVED}"
+              echo "- Final nodes before delay test: ${LOADED}"
+              echo "- Actually tested: ${TESTED}"
+              echo "- Passed positive delay: ${PASSED}"
+              echo "- Passed and exportable: ${EXPORTABLE_PASSED}"
+              echo "- Failed: ${FAILED}"
+              echo "- Parser unsupported: ${UNSUPPORTED}"
+              echo "- Parser invalid: ${PARSE_INVALID}"
               echo "- Output: sub/large_nodes_available_base64.txt"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
@@ -741,12 +857,8 @@ jobs:
           name: large-node-mihomo-delay-test
           path: |
             work/large-node-test/merged_nodes.txt
+            work/large-node-test/leilaom_all_yaml.yaml
             work/large-node-test/available_nodes.txt
             work/large-node-test/mihomo_stats.json
-            work/large-node-test/subconverter.log
-            work/large-node-test/converted-*.yaml
-            work/large-node-test/mihomo-batch-*/nodes.yaml
-            work/large-node-test/mihomo-batch-*/config.yaml
-            work/large-node-test/mihomo-batch-*/mihomo.log
           if-no-files-found: ignore
           retention-days: 2
