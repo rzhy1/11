@@ -294,11 +294,49 @@ jobs:
                       "identify every exact source link safely: "
                       f"invalid={invalid_count}, identified={len(failed_links)}"
                   )
-              before_invalid_filter = len(export_links)
-              export_links = [link for link in export_links if link not in failed_links]
-              if len(export_links) != before_invalid_filter - invalid_count:
+              # failed_samples.link 保存的是解析器提取后的 token，不保证与发布函数
+              # 返回的原始字符串逐字相同（例如首尾包裹符号/空白会被提取器剥离）。
+              # 用与解析器完全相同的 token 提取函数建立映射，再精确回溯原始发布链接。
+              token_to_export_link = {}
+              ambiguous_tokens = set()
+              for original_link in export_links:
+                  extracted_tokens = list(engine._extract_share_link_tokens(original_link))
+                  if len(extracted_tokens) != 1:
+                      raise SystemExit(
+                          "Cannot safely map an exported link to exactly one parser token: "
+                          f"token_count={len(extracted_tokens)}"
+                      )
+                  token = extracted_tokens[0]
+                  if token in token_to_export_link and token_to_export_link[token] != original_link:
+                      ambiguous_tokens.add(token)
+                  else:
+                      token_to_export_link[token] = original_link
+
+              if ambiguous_tokens:
                   raise SystemExit(
-                      "Invalid-link filtering count mismatch; refusing to continue"
+                      "Ambiguous parser-token mapping; refusing to remove possibly valid links: "
+                      f"count={len(ambiguous_tokens)}"
+                  )
+              unmatched_failed_tokens = failed_links - token_to_export_link.keys()
+              if unmatched_failed_tokens:
+                  samples = [token[:180] for token in sorted(unmatched_failed_tokens)[:3]]
+                  raise SystemExit(
+                      "Cannot map every invalid parser token back to an exported link: "
+                      f"unmatched={len(unmatched_failed_tokens)}, samples={samples}"
+                  )
+
+              failed_export_links = {
+                  token_to_export_link[token] for token in failed_links
+              }
+              before_invalid_filter = len(export_links)
+              export_links = [
+                  link for link in export_links if link not in failed_export_links
+              ]
+              removed_invalid = before_invalid_filter - len(export_links)
+              if removed_invalid != invalid_count:
+                  raise SystemExit(
+                      "Invalid-link filtering count mismatch after parser-token mapping: "
+                      f"invalid={invalid_count}, removed={removed_invalid}"
                   )
               print(
                   "[发布格式无效记录隔离] "
