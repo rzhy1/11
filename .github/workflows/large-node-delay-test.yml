@@ -173,16 +173,36 @@ jobs:
           import json
           import os
           import subprocess
-          import hashlib
           import sys
           import time
           from pathlib import Path
 
           sys.path.insert(0, str(Path("vendor").resolve()))
           import nodesCatch2 as engine
-          print("[nodesCatch2 引擎版本] 66b259c2993cd84d7dc34a467614b382eabd84f5", flush=True)
+          print("[nodesCatch2 引擎] vendor/nodesCatch2.py；去重实现与桌面版同源", flush=True)
           from PySide6.QtCore import QTimer
           from PySide6.QtWidgets import QApplication
+
+          # 在真实大批量数据前验证无 GUI 适配器确实调用桌面版去重方法。
+          def _dedup_probe(name, server, uuid):
+              proxy = {
+                  "name": name, "type": "vless", "server": server,
+                  "port": 443, "uuid": uuid, "tls": True,
+              }
+              return {
+                  "name": name, "type": "vless", "server": server,
+                  "port": 443, "proxy_dict": proxy,
+              }
+
+          probe_nodes, probe_stats = engine.deduplicate_nodes([
+              _dedup_probe("probe-a", "Example.COM", "11111111-1111-4111-8111-111111111111"),
+              _dedup_probe("probe-b", "example.com", "11111111-1111-4111-8111-111111111111"),
+              _dedup_probe("probe-c", "example.com", "22222222-2222-4222-8222-222222222222"),
+          ])
+          if len(probe_nodes) != 2 or probe_stats["removed"] != 1:
+              raise RuntimeError(f"Desktop-equivalent dedup self-test failed: {probe_stats}")
+          print("[去重适配器自检] 3 个样例移除 1 个重复，保留 2 个不同配置；通过", flush=True)
+
 
           INPUT = Path("work/large-node-test/merged_nodes.txt")
           YAML_INPUT = Path("work/large-node-test/leilaom_all_yaml.yaml")
@@ -211,43 +231,20 @@ jobs:
               if not yaml_nodes:
                   raise SystemExit("LeilaoMi all.yaml was downloaded but nodesCatch2 parsed zero nodes; refusing to continue")
 
-          # 保守指纹：仅忽略名称/备注等展示元数据；保留所有实际配置字段。
-          # 带 dialer-proxy 的节点身份依赖作用域，暂不参与语义去重，避免误删。
-          ignored_keys = {"name", "ps", "remark", "remarks", "tag", "x-import-id", "x-dep-only"}
-          def conservative_fingerprint(node):
-              proxy = node.get("proxy_dict") if isinstance(node, dict) else None
-              if not isinstance(proxy, dict) or str(proxy.get("dialer-proxy") or "").strip():
-                  return None
-              config = {str(k): v for k, v in proxy.items() if str(k).lower() not in ignored_keys and v is not None}
-              protocol = str(config.get("type") or node.get("type") or "").strip().lower()
-              config["type"] = "socks5" if protocol == "socks" else protocol
-              server = str(config.get("server") or node.get("server") or "").strip()
-              if server:
-                  config["server"] = server.lower() if not server.replace(".", "").isdigit() and ":" not in server else server
-              try:
-                  payload = json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-              except (TypeError, ValueError):
-                  return None
-              return hashlib.blake2b(payload.encode("utf-8"), digest_size=16).hexdigest()
+          # 直接执行 vendor 中与桌面版完全相同的 NodeCatchWindow.deduplicate()。
+          parsed_nodes = link_nodes + yaml_nodes
+          nodes, dedup_stats = engine.deduplicate_nodes(parsed_nodes)
+          semantic_removed = dedup_stats["removed"]
 
-          nodes = []
-          seen_fingerprints = set()
-          seen_raw_links = set()
-          semantic_removed = 0
-          for node in link_nodes + yaml_nodes:
-              fingerprint = conservative_fingerprint(node)
-              if fingerprint is not None:
-                  if fingerprint in seen_fingerprints:
-                      semantic_removed += 1
-                      continue
-                  seen_fingerprints.add(fingerprint)
-              else:
-                  raw_link = str(node.get("raw_link") or "")
-                  if raw_link and raw_link in seen_raw_links:
-                      continue
-                  if raw_link:
-                      seen_raw_links.add(raw_link)
-              nodes.append(node)
+          if dedup_stats["input"] != len(parsed_nodes) or dedup_stats["retained"] != len(nodes):
+              raise RuntimeError(f"nodesCatch2 dedup statistics mismatch: {dedup_stats}")
+
+          print(
+              f"[桌面版同源去重] 输入 {dedup_stats['input']}，"
+              f"移除 {semantic_removed}，保留 {dedup_stats['retained']}；"
+              f"{dedup_stats['message']}",
+              flush=True,
+          )
 
           protocol_counts = collections.Counter()
           for source_stats in (link_parse_stats, yaml_parse_stats):
