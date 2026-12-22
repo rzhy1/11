@@ -123,6 +123,14 @@ jobs:
           if not unique:
               raise RuntimeError("No nodes remain after parsing and deduplication")
 
+          yaml_counts = {}
+          for name, url in YAML_SOURCE.items():
+              raw = download(name, url)
+              yaml_path = work / f"{name}.yaml"
+              yaml_path.write_bytes(raw)
+              yaml_counts[name] = len(raw)
+              print(f"{name}: downloaded {len(raw)} bytes (Clash YAML)", flush=True)
+
           input_path = work / "merged_nodes.txt"
           input_path.write_text("\n".join(unique) + "\n", encoding="utf-8")
           (work / "merged_nodes_base64.txt").write_text(
@@ -133,6 +141,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"source_a={source_counts['morpheusadam']}\n")
               out.write(f"source_b={source_counts['leidahub']}\n")
+              out.write(f"source_c_bytes={yaml_counts['leilaom_all_yaml']}\n")
               out.write(f"unique={len(unique)}\n")
           print(f"Total: {len(all_links)}; deduplicated: {len(unique)}")
           PY
@@ -189,10 +198,66 @@ jobs:
               raise SystemExit("No input nodes to parse")
 
           raw_text = "\n".join(links)
-          nodes = engine.parse_content_to_nodes(raw_text, default_insecure=True)
-          parse_stats = engine.get_parse_stats()
+          link_nodes = engine.parse_content_to_nodes(raw_text, default_insecure=True)
+          link_parse_stats = engine.get_parse_stats()
+
+          yaml_nodes = []
+          yaml_parse_stats = {}
+          if YAML_INPUT.is_file():
+              yaml_text = YAML_INPUT.read_text(encoding="utf-8-sig")
+              yaml_nodes = engine.parse_content_to_nodes(yaml_text, default_insecure=True)
+              yaml_parse_stats = engine.get_parse_stats()
+              if not yaml_nodes:
+                  raise SystemExit("LeilaoMi all.yaml was downloaded but nodesCatch2 parsed zero nodes; refusing to continue")
+
+          # 保守指纹：仅忽略名称/备注等展示元数据；保留所有实际配置字段。
+          # 带 dialer-proxy 的节点身份依赖作用域，暂不参与语义去重，避免误删。
+          ignored_keys = {"name", "ps", "remark", "remarks", "tag", "x-import-id", "x-dep-only"}
+          def conservative_fingerprint(node):
+              proxy = node.get("proxy_dict") if isinstance(node, dict) else None
+              if not isinstance(proxy, dict) or str(proxy.get("dialer-proxy") or "").strip():
+                  return None
+              config = {str(k): v for k, v in proxy.items() if str(k).lower() not in ignored_keys and v is not None}
+              protocol = str(config.get("type") or node.get("type") or "").strip().lower()
+              config["type"] = "socks5" if protocol == "socks" else protocol
+              server = str(config.get("server") or node.get("server") or "").strip()
+              if server:
+                  config["server"] = server.lower() if not server.replace(".", "").isdigit() and ":" not in server else server
+              try:
+                  payload = json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+              except (TypeError, ValueError):
+                  return None
+              return hashlib.blake2b(payload.encode("utf-8"), digest_size=16).hexdigest()
+
+          nodes = []
+          seen_fingerprints = set()
+          seen_raw_links = set()
+          semantic_removed = 0
+          for node in link_nodes + yaml_nodes:
+              fingerprint = conservative_fingerprint(node)
+              if fingerprint is not None:
+                  if fingerprint in seen_fingerprints:
+                      semantic_removed += 1
+                      continue
+                  seen_fingerprints.add(fingerprint)
+              else:
+                  raw_link = str(node.get("raw_link") or "")
+                  if raw_link and raw_link in seen_raw_links:
+                      continue
+                  if raw_link:
+                      seen_raw_links.add(raw_link)
+              nodes.append(node)
+
+          parse_stats = {
+              "link_source": link_parse_stats,
+              "yaml_source": yaml_parse_stats,
+              "semantic_duplicates_removed": semantic_removed,
+              "parsed_before_dedup": len(link_nodes) + len(yaml_nodes),
+              "parsed": len(nodes),
+          }
           if not nodes:
               raise SystemExit("nodesCatch2 parsed zero nodes; see parser audit in artifact")
+          print(f"[保守配置去重] 输入 {len(link_nodes) + len(yaml_nodes)}，移除 {semantic_removed}，保留 {len(nodes)}", flush=True)
 
           def node_protocol(node):
               proxy = node.get("proxy_dict") if isinstance(node, dict) else None
