@@ -38,6 +38,8 @@ jobs:
         python3 -m pip install -r  ./utils/requirements.txt
     - name: Merge & speedtest
       working-directory: ./utils
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         chmod +x ./subconverter/subconverter-linux-amd64 
         python3 main.py
