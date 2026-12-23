@@ -11,6 +11,14 @@ import yaml
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+# GitHub REST API authentication (optional for local runs).
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
+GITHUB_HEADERS = {
+    "Accept": "application/vnd.github+json"
+}
+if GITHUB_TOKEN:
+    GITHUB_HEADERS["Authorization"] = f"token {GITHUB_TOKEN}"
+
 
 def base64_decode(s):
     try:
@@ -170,8 +178,10 @@ class merge:
 
         listing_response = requests.get(
             directory_url, timeout=(5, 20),
-            headers={"User-Agent": "rzhy1-11-singbox-discovery/1.0",
-                     "Accept": "application/vnd.github+json"},
+            headers={
+                "User-Agent": "rzhy1-11-singbox-discovery/1.0",
+                **GITHUB_HEADERS,
+            },
         )
         try:
             listing_response.raise_for_status()
