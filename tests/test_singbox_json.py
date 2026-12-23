@@ -213,13 +213,19 @@ class SingboxManifestDiscoveryTests(unittest.TestCase):
             {"name": "singbox-0001.json", "download_url": "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0001.json"},
             {"name": "v2ray-base64-0001.txt", "download_url": "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/v2ray-base64-0001.txt"},
         ]
-        with patch("sub_merge.requests.get", side_effect=[
+        with patch("sub_merge.GITHUB_HEADERS", {
+            "Accept": "application/vnd.github+json",
+            "Authorization": "token test-github-token",
+        }), patch("sub_merge.requests.get", side_effect=[
             self.Response(manifest), self.Response(listing)
         ]) as get:
             shards = merge._expand_singbox_json_source({
                 "id": 49, "remarks": "Au1rxx", "url":
                 "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/manifest.json"
             })
+        api_headers = get.call_args_list[1].kwargs["headers"]
+        self.assertEqual(api_headers["Authorization"], "token test-github-token")
+        self.assertEqual(api_headers["Accept"], "application/vnd.github+json")
         self.assertEqual(len(shards), 2)
         self.assertTrue(shards[0]["url"].endswith("singbox-0001.json"))
         self.assertTrue(shards[1]["url"].endswith("singbox-0002.json"))
