@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 6
+Total failures: 3
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -45,7 +45,7 @@ Reason: vless_unsupported_packet_encoding
 TLS diagnostic: enabled:servername+client-fingerprint
 Source ID: 42
 Source remarks: ⭐github.com
-Node name: 以色列_特拉维夫区_02
+Node name: 尼日尔_Niamey_02
 Original YAML proxy (sensitive values redacted; network preserved):
 type: vless
 server: '[REDACTED]'
@@ -55,65 +55,8 @@ uuid: '[REDACTED]'
 packet-encoding: none
 tls: true
 reality-opts:
-  public-key: 9zW5lTDbs9svY-lzlPp-pq0j2Sr6g031SY0E-3xSHDc
-  short-id: 2ca59bdc5121f921
+  public-key: N9wHuvC1zMMFD704if4BR6IkKfSXDSraM4QvDs6Dk2k
+  short-id: 5d790b096b251cd7
 client-fingerprint: firefox
 servername: '[REDACTED]'
-name: 以色列_特拉维夫区_02
-
-========================================================================
-[4] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: DE 🇩🇪 | @Raydikalx | 735D8B
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: DE 🇩🇪 | @Raydikalx | 735D8B
-network: xhttp
-port: 442
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[5] Protocol: vmess
-Reason: vmess_missing_grpc_service_name
-TLS diagnostic: enabled:no-options
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | 58CE11
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: US 🇺🇸 | @Raydikalx | 58CE11
-network: grpc
-port: 41787
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
-
-========================================================================
-[6] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: enabled:servername
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: US 🇺🇸 | @Raydikalx | A12DC1 #1
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: 'US 🇺🇸 | @Raydikalx | A12DC1 #1'
-network: xhttp
-port: 443
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: true
-type: vmess
-uuid: '[REDACTED]'
+name: 尼日尔_Niamey_02
