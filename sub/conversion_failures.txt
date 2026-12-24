@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 4
+Total failures: 3
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -40,40 +40,18 @@ skip-cert-verify: true
 sni: '[REDACTED]'
 
 ========================================================================
-[3] Protocol: vless
-Reason: vless_unsupported_packet_encoding
-TLS diagnostic: enabled:servername+client-fingerprint
-Source ID: 42
-Source remarks: ⭐github.com
-Node name: 尼日尔_Niamey_02
-Original YAML proxy (sensitive values redacted; network preserved):
-type: vless
-server: '[REDACTED]'
-port: 443
-udp: true
-uuid: '[REDACTED]'
-packet-encoding: none
-tls: true
-reality-opts:
-  public-key: N9wHuvC1zMMFD704if4BR6IkKfSXDSraM4QvDs6Dk2k
-  short-id: 5d790b096b251cd7
-client-fingerprint: firefox
-servername: '[REDACTED]'
-name: 尼日尔_Niamey_02
-
-========================================================================
-[4] Protocol: vmess
+[3] Protocol: vmess
 Reason: vmess_unsupported_network
 TLS diagnostic: disabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IR 🇮🇷 | @Raydikalx | 84BC9B
+Node name: FI 🇫🇮 | @Raydikalx | 3EC3E2
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IR 🇮🇷 | @Raydikalx | 84BC9B
+name: FI 🇫🇮 | @Raydikalx | 3EC3E2
 network: xhttp
-port: 27361
+port: 40864
 server: '[REDACTED]'
 servername: '[REDACTED]'
 tls: false
