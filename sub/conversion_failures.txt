@@ -63,19 +63,19 @@ name: 尼日尔_Niamey_02
 
 ========================================================================
 [4] Protocol: vmess
-Reason: vmess_missing_grpc_service_name
-TLS diagnostic: enabled:no-options
+Reason: vmess_unsupported_network
+TLS diagnostic: disabled:no-options
 Source ID: 48
 Source remarks: ⭐github.com
-Node name: IE 🇮🇪 | @Raydikalx | B7B1B6
+Node name: IR 🇮🇷 | @Raydikalx | 84BC9B
 Original YAML proxy (sensitive values redacted; network preserved):
 alterId: 0
 cipher: auto
-name: IE 🇮🇪 | @Raydikalx | B7B1B6
-network: grpc
-port: 8443
+name: IR 🇮🇷 | @Raydikalx | 84BC9B
+network: xhttp
+port: 27361
 server: '[REDACTED]'
 servername: '[REDACTED]'
-tls: true
+tls: false
 type: vmess
 uuid: '[REDACTED]'
