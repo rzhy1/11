@@ -1,5 +1,5 @@
 Clash proxy conversion failure report
-Total failures: 3
+Total failures: 2
 Privacy: credentials, UUIDs, private keys, certificates, IPs, DNS and endpoint addresses are redacted.
 Network values are retained for diagnosis; embedded share URIs and UUIDs are redacted.
 Original share URI: unavailable for Clash YAML input; the source node is shown below.
@@ -38,22 +38,3 @@ password: '[REDACTED]'
 servername: '[REDACTED]'
 skip-cert-verify: true
 sni: '[REDACTED]'
-
-========================================================================
-[3] Protocol: vmess
-Reason: vmess_unsupported_network
-TLS diagnostic: disabled:no-options
-Source ID: 48
-Source remarks: ⭐github.com
-Node name: FI 🇫🇮 | @Raydikalx | 3EC3E2
-Original YAML proxy (sensitive values redacted; network preserved):
-alterId: 0
-cipher: auto
-name: FI 🇫🇮 | @Raydikalx | 3EC3E2
-network: xhttp
-port: 40864
-server: '[REDACTED]'
-servername: '[REDACTED]'
-tls: false
-type: vmess
-uuid: '[REDACTED]'
